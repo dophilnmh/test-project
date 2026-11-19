@@ -6,6 +6,14 @@ function isMemberRole() {
   return (this.role || 'member') === 'member';
 }
 
+function requiresEmail() {
+  return !['branch_admin', 'branch_observer'].includes(this.role);
+}
+
+function requiresUsername() {
+  return ['branch_admin', 'branch_observer'].includes(this.role);
+}
+
 const userSchema = new Schema(
   {
     password: {
@@ -39,9 +47,66 @@ const userSchema = new Schema(
     },
     email: {
       type: String,
-      required: true,
+      required: requiresEmail,
       unique: true,
       sparse: true,
+    },
+    username: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+      required: requiresUsername,
+    },
+    electionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Election',
+      default: null,
+      index: true,
+    },
+    electionSuperAdminFor: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Election',
+        },
+      ],
+      default: [],
+    },
+    branchName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    branchRoleLabel: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    branchObserverNumber: {
+      type: Number,
+      default: null,
+    },
+    encryptedLoginCode: {
+      type: String,
+      default: undefined,
+      select: false,
+    },
+    loginCodeFingerprint: {
+      type: String,
+      default: undefined,
+      unique: true,
+      sparse: true,
+      select: false,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    loginLockedUntil: {
+      type: Date,
+      default: null,
     },
     idNumber: {
       type: String,
@@ -172,6 +237,16 @@ const userSchema = new Schema(
     ],
   },
   { timestamps: true }
+);
+
+userSchema.index(
+  { electionId: 1, branchName: 1, branchRoleLabel: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      role: { $in: ['branch_admin', 'branch_observer'] },
+    },
+  }
 );
 
 export default mongoose.models.User || mongoose.model('User', userSchema);

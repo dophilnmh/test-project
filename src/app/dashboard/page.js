@@ -23,7 +23,9 @@ export default async function DashboardPage() {
     console.log('🎭 User ID:', session.user.id);
 
     const role = session.user.role;
-    const destination = getRoleHome(role);
+    const destination = session.user.electionSuperAdminFor?.length
+      ? '/elections'
+      : getRoleHome(role);
     console.log('🔄 Redirecting based on role:', role, destination);
     redirect(destination);
   } catch (error) {

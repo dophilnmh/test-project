@@ -17,6 +17,7 @@ const navLinks = [
   { href: '/competitions', label: 'Competitions' },
   { href: '/shop', label: 'Shop' },
   { href: '/voting', label: 'Polls' },
+  { href: '/elections', label: 'Election Management' },
   { href: '/blogs', label: 'Blogs' },
   { href: '/contact', label: 'Contact' },
 ];

@@ -15,6 +15,7 @@ import {
   LogOut,
   Settings,
   Check,
+  Vote,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -81,6 +82,7 @@ const menuItems = [
   { icon: FileText, label: "Statements", href: "/member/statements" },
   { icon: FolderOpen, label: "Documents", href: "/member/documents" },
   { icon: User, label: "Profile", href: "/member/profile" },
+  { icon: Vote, label: "Election Management System", href: "/elections" },
 ];
 
 export const MemberLayout = ({ children }) => {

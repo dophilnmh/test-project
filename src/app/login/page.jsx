@@ -1,6 +1,6 @@
 'use client';
 
-import { signIn } from 'next-auth/react';
+import { getSession, signIn } from 'next-auth/react';
 import { Suspense, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams } from 'next/navigation';
@@ -45,14 +45,17 @@ const LoginForm = () => {
 
       console.log('✅ VERCEL: Login successful');
 
-      const role = result?.role || result?.user?.role;
+      const authenticatedSession = await getSession();
+      const role = authenticatedSession?.user?.role;
       const nextPath = searchParams.get('next');
       const destination =
         nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//')
           ? nextPath
-          : role
-            ? getRoleHome(role)
-            : '/dashboard';
+          : authenticatedSession?.user?.electionSuperAdminFor?.length
+            ? '/elections'
+            : role
+              ? getRoleHome(role)
+              : '/dashboard';
 
       // Use full page redirect to reliably preserve auth cookies.
       window.location.replace(destination);
@@ -105,15 +108,15 @@ const LoginForm = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Email Field */}
+            {/* Account Identifier */}
             <div className="space-y-2">
-              <Label htmlFor="email">Email Address</Label>
+              <Label htmlFor="email">Email or username</Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                 <Input
                   id="email"
-                  type="email"
-                  placeholder="you@example.com"
+                  type="text"
+                  placeholder="you@example.com or branch username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="pl-10 bg-secondary border-border"

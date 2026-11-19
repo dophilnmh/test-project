@@ -5,8 +5,52 @@ import bcrypt from 'bcryptjs';
 import connect from './utils/db';
 import User from './models/User';
 import Organizer from './models/Organizer';
+import Election from './models/Election';
+import ElectionAuditLog from './models/ElectionAuditLog';
 
 const SESSION_MAX_AGE = 30 * 60;
+
+async function auditElectionAuthentication(account, action, identifier, reason) {
+  const electionIds = new Set(
+    (account.electionSuperAdminFor || []).map((electionId) =>
+      electionId.toString()
+    )
+  );
+  if (account.electionId) electionIds.add(account.electionId.toString());
+
+  const email = String(account.email || '').trim().toLowerCase();
+  if (email) {
+    const assigned = await Election.find({
+      electionSuperAdminEmail: email,
+    })
+      .select('_id')
+      .lean();
+    for (const election of assigned) electionIds.add(String(election._id));
+  }
+  if (account.role === 'superadmin') {
+    const elections = await Election.find({}).select('_id').lean();
+    for (const election of elections) electionIds.add(String(election._id));
+  }
+  if (!electionIds.size) return;
+
+  await ElectionAuditLog.insertMany(
+    [...electionIds].map((electionId) => ({
+      electionId,
+      actorId: String(account._id || ''),
+      actorEmail: email,
+      actorRole: String(account.role || ''),
+      action,
+      details: reason
+        ? `Authentication ${action === 'account_login' ? 'succeeded' : 'failed'}: ${reason}.`
+        : 'Election account authenticated successfully.',
+      metadata: {
+        username: String(account.username || identifier || ''),
+        branch: String(account.branchName || ''),
+        ...(reason ? { reason } : {}),
+      },
+    }))
+  );
+}
 
 export const { auth, handlers } = NextAuth({
   secret: process.env.AUTH_SECRET,
@@ -37,7 +81,7 @@ export const { auth, handlers } = NextAuth({
     Credentials({
       name: 'Credentials',
       credentials: {
-        email: { label: 'Email', type: 'email' },
+        email: { label: 'Email or username', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
 
@@ -48,41 +92,130 @@ export const { auth, handlers } = NextAuth({
 
         await connect();
 
-        const user = await User.findOne({ email: credentials.email });
+        const identifier = String(credentials.email).trim();
+        const normalizedEmail = identifier.toLowerCase();
+        const user = await User.findOne({
+          $or: [{ email: normalizedEmail }, { username: identifier }],
+        });
         if (user) {
+          if (
+            user.loginLockedUntil &&
+            new Date(user.loginLockedUntil).getTime() > Date.now()
+          ) {
+            await auditElectionAuthentication(
+              user,
+              'account_login_failed',
+              identifier,
+              'account_locked'
+            );
+            return null;
+          }
+
           const isValid = await bcrypt.compare(
             credentials.password,
             user.password
           );
 
-          if (!isValid) return null;
-
-          if (String(user.status || '').toLowerCase() === 'suspended') {
+          if (!isValid) {
+            const failedLoginAttempts = Number(user.failedLoginAttempts || 0) + 1;
+            await User.updateOne(
+              { _id: user._id },
+              {
+                $set: {
+                  failedLoginAttempts:
+                    failedLoginAttempts >= 5 ? 0 : failedLoginAttempts,
+                  loginLockedUntil:
+                    failedLoginAttempts >= 5
+                      ? new Date(Date.now() + 15 * 60 * 1000)
+                      : null,
+                },
+              }
+            );
+            await auditElectionAuthentication(
+              user,
+              'account_login_failed',
+              identifier,
+              'invalid_password'
+            );
             return null;
           }
 
+          if (String(user.status || '').toLowerCase() === 'suspended') {
+            await auditElectionAuthentication(
+              user,
+              'account_login_failed',
+              identifier,
+              'account_suspended'
+            );
+            return null;
+          }
+
+          if (user.failedLoginAttempts || user.loginLockedUntil) {
+            await User.updateOne(
+              { _id: user._id },
+              { $set: { failedLoginAttempts: 0, loginLockedUntil: null } }
+            );
+          }
+
+          await auditElectionAuthentication(
+            user,
+            'account_login',
+            identifier,
+            ''
+          );
           return {
             id: user._id.toString(),
-            email: user.email,
+            email: user.email || null,
             role: user.role,
             name: user.name,
             status: user.status,
             membershipNumber: user.membershipNumber,
+            username: user.username || null,
+            electionId: user.electionId?.toString() || null,
+            branchName: user.branchName || '',
+            electionSuperAdminFor: (user.electionSuperAdminFor || []).map(
+              (electionId) => electionId.toString()
+            ),
           };
         }
 
         const organizer = await Organizer.findOne({
-          email: credentials.email,
+          $expr: {
+            $eq: [{ $toLower: '$email' }, normalizedEmail],
+          },
         });
         if (!organizer) return null;
+        if (String(organizer.status || '').toLowerCase() === 'suspended') {
+          await auditElectionAuthentication(
+            organizer,
+            'account_login_failed',
+            identifier,
+            'account_suspended'
+          );
+          return null;
+        }
 
         const organizerValid = await bcrypt.compare(
           credentials.password,
           organizer.password
         );
 
-        if (!organizerValid) return null;
+        if (!organizerValid) {
+          await auditElectionAuthentication(
+            organizer,
+            'account_login_failed',
+            identifier,
+            'invalid_password'
+          );
+          return null;
+        }
 
+        await auditElectionAuthentication(
+          organizer,
+          'account_login',
+          identifier,
+          ''
+        );
         return {
           id: organizer._id.toString(),
           email: organizer.email,
@@ -90,6 +223,12 @@ export const { auth, handlers } = NextAuth({
           name: organizer.organizationName,
           status: organizer.status,
           membershipNumber: null,
+          username: null,
+          electionId: null,
+          branchName: '',
+          electionSuperAdminFor: (organizer.electionSuperAdminFor || []).map(
+            (electionId) => electionId.toString()
+          ),
         };
       },
     }),
@@ -105,6 +244,10 @@ export const { auth, handlers } = NextAuth({
         token.email = user.email;
         token.status = user.status;
         token.membershipNumber = user.membershipNumber;
+        token.username = user.username;
+        token.electionId = user.electionId;
+        token.branchName = user.branchName;
+        token.electionSuperAdminFor = user.electionSuperAdminFor;
       }
       return token;
     },
@@ -118,6 +261,10 @@ export const { auth, handlers } = NextAuth({
         session.user.email = token.email;
         session.user.status = token.status;
         session.user.membershipNumber = token.membershipNumber;
+        session.user.username = token.username;
+        session.user.electionId = token.electionId;
+        session.user.branchName = token.branchName;
+        session.user.electionSuperAdminFor = token.electionSuperAdminFor;
       }
       return session;
     },

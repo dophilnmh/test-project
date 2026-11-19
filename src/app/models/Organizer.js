@@ -54,6 +54,15 @@ const organizerSchema = new Schema(
     resetPasswordToken: { type: String, default: null },
     resetPasswordExpires: { type: Date, default: null },
     role: { type: String, default: 'organizer' },
+    electionSuperAdminFor: {
+      type: [
+        {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Election',
+        },
+      ],
+      default: [],
+    },
     status: { type: String, default: 'active' },
     settings: {
       ticketTypes: {

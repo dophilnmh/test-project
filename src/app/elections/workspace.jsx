@@ -1,0 +1,494 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Navbar } from '@/components/layout/Navbar';
+import ElectionCard from './election-card';
+
+const EMPTY_FORM = {
+  electionName: '',
+  cooperativeName: '',
+  electionDate: '',
+  electionSuperAdminName: '',
+  electionSuperAdminEmail: '',
+  branchesText: '',
+  postsText: '',
+};
+
+function toForm(election) {
+  return {
+    electionName: election.electionName || '',
+    cooperativeName: election.cooperativeName || '',
+    electionDate: election.electionDate
+      ? new Date(election.electionDate).toISOString().slice(0, 10)
+      : '',
+    electionSuperAdminName: '',
+    electionSuperAdminEmail: election.electionSuperAdminEmail || '',
+    branchesText: (election.branches || []).join('\n'),
+    postsText: (election.posts || [])
+      .map(
+        (post) =>
+          `${post.name} | ${(post.candidates || [])
+            .map((candidate) => candidate.name)
+            .join(', ')}`
+      )
+      .join('\n'),
+  };
+}
+
+function toPayload(form) {
+  const lines = (value) =>
+    value
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+  return {
+    electionName: form.electionName,
+    cooperativeName: form.cooperativeName,
+    electionDate: form.electionDate,
+    electionSuperAdminName: form.electionSuperAdminName,
+    electionSuperAdminEmail: form.electionSuperAdminEmail,
+    branches: lines(form.branchesText),
+    posts: lines(form.postsText).map((line) => {
+      const [name, candidateText = ''] = line.split('|');
+      return {
+        name: name.trim(),
+        candidates: candidateText
+          .split(',')
+          .map((candidate) => candidate.trim())
+          .filter(Boolean),
+      };
+    }),
+    voters: [],
+  };
+}
+
+async function readResponse(response) {
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || 'The request could not be completed.');
+  }
+  return data;
+}
+
+export default function ElectionWorkspace({
+  currentEmail,
+  currentUserId,
+  currentRole,
+  branchName,
+  isPlatformOwner,
+}) {
+  const [elections, setElections] = useState([]);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [editingId, setEditingId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [issuedCodes, setIssuedCodes] = useState({});
+  const [issuedCredential, setIssuedCredential] = useState(null);
+
+  const loadElections = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch('/api/elections', { cache: 'no-store' });
+      const data = await readResponse(response);
+      setElections(data.elections || []);
+    } catch (loadError) {
+      setError(loadError.message || 'Unable to load elections.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadElections();
+  }, [loadElections]);
+
+  const setField = (field, value) =>
+    setForm((previous) => ({ ...previous, [field]: value }));
+
+  const resetForm = () => {
+    setForm(EMPTY_FORM);
+    setEditingId('');
+  };
+
+  const saveElection = async () => {
+    setSaving(true);
+    setError('');
+    setFeedback('');
+    setIssuedCredential(null);
+    try {
+      const response = await fetch(
+        editingId ? `/api/elections/${editingId}` : '/api/elections',
+        {
+          method: editingId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(toPayload(form)),
+        }
+      );
+      const data = await readResponse(response);
+      if (data.temporaryPassword) {
+        setIssuedCredential({
+          email: data.election.electionSuperAdminEmail,
+          password: data.temporaryPassword,
+        });
+      }
+      setFeedback(data.message || 'Election setup saved.');
+      resetForm();
+      await loadElections();
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save election.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitElection = async (electionId) => {
+    setBusyId(electionId);
+    setError('');
+    setFeedback('');
+    try {
+      const response = await fetch(`/api/elections/${electionId}/submit`, {
+        method: 'POST',
+      });
+      const data = await readResponse(response);
+      setFeedback(data.message);
+      await loadElections();
+    } catch (submitError) {
+      setError(submitError.message || 'Unable to submit election.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const approveElection = async (electionId) => {
+    setBusyId(electionId);
+    setError('');
+    setFeedback('');
+    try {
+      const response = await fetch(`/api/elections/${electionId}/approve`, {
+        method: 'POST',
+      });
+      const data = await readResponse(response);
+      setIssuedCodes((previous) => ({
+        ...previous,
+        [electionId]: data.activationCode,
+      }));
+      setFeedback(data.message);
+      await loadElections();
+    } catch (approvalError) {
+      setError(approvalError.message || 'Unable to approve election.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const rejectElection = async (electionId) => {
+    const rejectionReason = window.prompt(
+      'Explain what the creator needs to correct before resubmitting:'
+    );
+    if (!rejectionReason?.trim()) return;
+
+    setBusyId(electionId);
+    setError('');
+    setFeedback('');
+    try {
+      const response = await fetch(`/api/elections/${electionId}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rejectionReason }),
+      });
+      const data = await readResponse(response);
+      setFeedback(data.message);
+      await loadElections();
+    } catch (rejectionError) {
+      setError(rejectionError.message || 'Unable to return election for changes.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const copyText = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback(`${label} copied. Share it securely.`);
+    } catch {
+      setError(`Unable to copy ${label.toLowerCase()}; select and copy it manually.`);
+    }
+  };
+
+  const editElection = (election) => {
+    setForm(toForm(election));
+    setEditingId(election._id);
+    setError('');
+    setFeedback('');
+  };
+
+  const currentUser = {
+    id: currentUserId,
+    email: currentEmail,
+    role: currentRole,
+    electionId: currentRole === 'branch_admin' || currentRole === 'branch_observer'
+      ? elections[0]?._id
+      : '',
+    branchName,
+  };
+
+  const pendingCount = elections.filter(
+    (election) => election.status === 'pending_approval'
+  ).length;
+
+  return (
+    <>
+      <Navbar />
+      <main className="min-h-screen bg-background px-4 pb-12 pt-24 text-foreground sm:px-6 lg:px-10">
+        <div className="mx-auto max-w-6xl space-y-8">
+          <header className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-sm sm:p-8">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to NimblyPolls
+            </Link>
+            <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+                  Secure election governance
+                </p>
+                <h1 className="mt-2 text-3xl font-bold sm:text-4xl">
+                  Election Management System
+                </h1>
+                <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
+                  Configure elections, assign trusted operators, provision scoped
+                  branch accounts, and run a secret ballot with results locked
+                  until close for the Election Super Admin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadElections}
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Refresh
+              </button>
+            </div>
+          </header>
+
+          {feedback ? (
+            <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+              {feedback}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+
+          {issuedCredential ? (
+            <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
+              <h2 className="font-bold">Save this temporary Election Super Admin login</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                The password is shown only once. Share it securely and have the
+                recipient sign in through the existing login page.
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <p className="rounded-lg bg-background p-3 text-sm">
+                  Email: <strong>{issuedCredential.email}</strong>
+                </p>
+                <p className="flex items-center justify-between gap-2 rounded-lg bg-background p-3 text-sm">
+                  Password: <code className="break-all">{issuedCredential.password}</code>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(issuedCredential.password, 'Temporary password')
+                    }
+                    aria-label="Copy temporary password"
+                    className="shrink-0 rounded border border-border p-1.5"
+                  >
+                    <Copy className="h-4 w-4" />
+                  </button>
+                </p>
+              </div>
+            </section>
+          ) : null}
+
+          <div className="grid gap-8 xl:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
+            {isPlatformOwner ? (
+              <section className="rounded-2xl border border-border bg-card p-5 sm:p-7">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-semibold">
+                      {editingId ? 'Edit election setup' : 'Create an election'}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      The Platform Owner creates the election; it remains a draft
+                      until fully configured and submitted.
+                    </p>
+                  </div>
+                  {editingId ? (
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="text-sm text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel edit
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-medium">
+                    Election name
+                    <input
+                      required
+                      value={form.electionName}
+                      onChange={(event) => setField('electionName', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="Annual leadership election"
+                    />
+                  </label>
+                  <label className="text-sm font-medium">
+                    SACCO / cooperative name
+                    <input
+                      required
+                      value={form.cooperativeName}
+                      onChange={(event) => setField('cooperativeName', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="Cooperative name"
+                    />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Election date
+                    <input
+                      required
+                      type="date"
+                      value={form.electionDate}
+                      onChange={(event) => setField('electionDate', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                    />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Election Super Admin name
+                    <input
+                      value={form.electionSuperAdminName}
+                      onChange={(event) => setField('electionSuperAdminName', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="Required when creating a new account"
+                    />
+                  </label>
+                  <label className="text-sm font-medium sm:col-span-2">
+                    Election Super Admin email
+                    <input
+                      required
+                      type="email"
+                      value={form.electionSuperAdminEmail}
+                      onChange={(event) => setField('electionSuperAdminEmail', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="Existing member email or a new account email"
+                    />
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                      Existing Platform Owner/admin accounts cannot be assigned.
+                      A new account receives a temporary password shown once.
+                    </span>
+                  </label>
+                </div>
+
+                <div className="mt-5 space-y-4">
+                  <label className="block text-sm font-medium">
+                    Branches <span className="font-normal text-muted-foreground">— one per line; workbook branches are detected automatically too</span>
+                    <textarea
+                      rows={3}
+                      value={form.branchesText}
+                      onChange={(event) => setField('branchesText', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder={'Nairobi\nMombasa'}
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Posts and candidates <span className="font-normal text-muted-foreground">— one post per line: Post name | Candidate One, Candidate Two</span>
+                    <textarea
+                      rows={5}
+                      value={form.postsText}
+                      onChange={(event) => setField('postsText', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder={'Chairperson | Candidate A, Candidate B\nTreasurer | Candidate C, Candidate D'}
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={saveElection}
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {saving ? 'Saving…' : editingId ? 'Save changes' : 'Create election'}
+                  </button>
+                  <span className="text-xs text-muted-foreground">
+                    Creating or saving does not submit or activate the election.
+                  </span>
+                </div>
+              </section>
+            ) : null}
+
+            <section className="space-y-4">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-semibold">
+                    {isPlatformOwner ? 'Election review queue' : 'Your election workspace'}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {isPlatformOwner
+                      ? `${pendingCount} election${pendingCount === 1 ? '' : 's'} pending Platform Owner review`
+                      : 'Only elections assigned to your account are shown'}
+                  </p>
+                </div>
+                {isPlatformOwner ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Platform Owner
+                  </span>
+                ) : null}
+              </div>
+
+              {loading ? (
+                <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
+                  Loading elections…
+                </div>
+              ) : elections.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-card/60 p-6 text-sm text-muted-foreground">
+                  No elections are available for this account yet.
+                </div>
+              ) : (
+                elections.map((election) => (
+                  <ElectionCard
+                    key={election._id}
+                    election={election}
+                    currentUser={currentUser}
+                    isPlatformOwner={isPlatformOwner}
+                    issuedCode={issuedCodes[election._id]}
+                    onApprove={approveElection}
+                    onReject={rejectElection}
+                    onSubmit={submitElection}
+                    onRefresh={loadElections}
+                    onEdit={editElection}
+                  />
+                ))
+              )}
+            </section>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}

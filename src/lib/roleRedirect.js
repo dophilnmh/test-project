@@ -1,6 +1,9 @@
 export const ROLE_HOME = {
   superadmin: '/admin',
   admin: '/admin',
+  election_superadmin: '/elections',
+  branch_admin: '/elections',
+  branch_observer: '/elections',
   organizer: '/organizer',
   finance: '/finance',
   member: '/member',
@@ -12,6 +15,18 @@ const PATH_RULES = [
   { prefix: '/organizer', roles: ['superadmin', 'admin', 'organizer'] },
   { prefix: '/finance', roles: ['superadmin', 'admin', 'finance'] },
   { prefix: '/member', roles: ['superadmin', 'admin', 'member'] },
+  {
+    prefix: '/elections',
+    roles: [
+      'superadmin',
+      'election_superadmin',
+      'branch_admin',
+      'branch_observer',
+      'member',
+      'finance',
+      'admin',
+    ],
+  },
 ];
 
 export function getRoleHome(role) {

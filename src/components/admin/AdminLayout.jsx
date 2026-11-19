@@ -40,6 +40,7 @@ const menuItems = [
   { icon: BarChart3, label: 'Analytics', href: '/admin/analytics' },
   { icon: Store, label: 'Shop', href: '/admin/shop' },
   { icon: Vote, label: 'Polls CRUD', href: '/admin/voting' },
+  { icon: ShieldCheck, label: 'Election Management System', href: '/elections' },
   { icon: Trophy, label: 'Competitions CRUD', href: '/admin/competitions' },
   { icon: BookText, label: 'Blogs', href: '/admin/blogs' },
   { icon: Mail, label: 'Contact Inbox', href: '/admin/contact' },
