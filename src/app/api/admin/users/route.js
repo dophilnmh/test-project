@@ -5,6 +5,7 @@ import connect from '@/app/utils/db';
 import User from '@/app/models/User';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
+import { writeActivity } from '@/lib/activityLog';
 
 const ALLOWED_ROLES = ['admin', 'finance', 'superadmin'];
 
@@ -133,6 +134,18 @@ export async function POST(req) {
       text: `Hello ${user.firstName}, a ${role} account has been created for you on NimblyPolls. Email: ${user.email}.`,
     });
 
+    await writeActivity({
+      req,
+      user: session.user,
+      action: 'user_created',
+      category: 'users',
+      targetType: 'User',
+      targetId: String(user._id),
+      targetLabel: user.name || user.email,
+      details: `Created ${role} account for ${user.email}.`,
+      metadata: { role, status: user.status },
+    }).catch(() => {});
+
     return NextResponse.json({
       success: true,
       message: 'User created successfully',
@@ -206,6 +219,18 @@ export async function PATCH(req) {
       );
     }
 
+    await writeActivity({
+      req,
+      user: session.user,
+      action: status === 'suspended' ? 'user_suspended' : 'user_activated',
+      category: 'users',
+      targetType: 'User',
+      targetId: String(user._id),
+      targetLabel: user.name || user.email,
+      details: `Changed account status to ${status}.`,
+      metadata: { status },
+    }).catch(() => {});
+
     return NextResponse.json({
       success: true,
       message: `User ${status === 'suspended' ? 'suspended' : 'restored'} successfully`,
@@ -263,6 +288,17 @@ export async function DELETE(req) {
         { status: 404 }
       );
     }
+
+    await writeActivity({
+      req,
+      user: session.user,
+      action: 'user_deleted',
+      category: 'users',
+      targetType: 'User',
+      targetId: userId,
+      targetLabel: deletedUser.email,
+      details: `Deleted managed user ${deletedUser.email}.`,
+    }).catch(() => {});
 
     return NextResponse.json({
       success: true,

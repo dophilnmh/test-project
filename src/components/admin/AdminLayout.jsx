@@ -30,6 +30,7 @@ import {
   UserCog,
   X,
   LogOut,
+  ListChecks,
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
@@ -58,6 +59,7 @@ const menuItems = [
     href: '/admin/superadmin-approvals',
   },
   { icon: UserCog, label: 'User Access', href: '/admin/users' },
+  { icon: ListChecks, label: 'Activity Logs', href: '/admin/activity-logs' },
   { icon: Settings, label: 'Profile Settings', href: '/admin/settings' },
 ];
 

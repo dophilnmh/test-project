@@ -6,6 +6,7 @@ import User from '@/app/models/User';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
+import { writeActivity } from '@/lib/activityLog';
 
 export const runtime = 'nodejs';
 
@@ -322,6 +323,27 @@ export async function PATCH(req) {
       (item) => item.status === 'fulfilled' && item.value?.ok
     ).length;
 
+    await Promise.allSettled(
+      targetIds.map((targetId) => {
+        const organizer = organizerMap.get(targetId);
+        return writeActivity({
+          req,
+          user: session.user,
+          action:
+            nextStatus === 'active'
+              ? 'organizer_approved'
+              : `organizer_${nextStatus}`,
+          category: 'organizers',
+          targetType: 'Organizer',
+          targetId: targetId,
+          targetLabel:
+            organizer?.organizationName || organizer?.email || targetId,
+          details: `Changed organizer status to ${nextStatus}.`,
+          metadata: { status: nextStatus },
+        });
+      })
+    );
+
     return NextResponse.json({
       success: true,
       message:
@@ -403,6 +425,21 @@ export async function DELETE(req) {
       }),
       User.deleteMany({ email: { $in: organizerEmails }, role: 'organizer' }),
     ]);
+
+    await Promise.allSettled(
+      organizers.map((organizer) =>
+        writeActivity({
+          req,
+          user: session.user,
+          action: 'organizer_deleted',
+          category: 'organizers',
+          targetType: 'Organizer',
+          targetId: String(organizer._id),
+          targetLabel: organizer.email || String(organizer._id),
+          details: 'Deleted organizer account and linked login.',
+        })
+      )
+    );
 
     return NextResponse.json({
       success: true,

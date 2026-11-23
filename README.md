@@ -1,36 +1,114 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# NimblyPolls
 
-## Getting Started
+NimblyPolls is a Next.js platform for organizing events, elections,
+competitions, voting, ticket sales, memberships, payments, and administrator
+workflows.
 
-First, run the development server:
+## Features
+
+- Public event, competition, election, blog, and shop experiences
+- Voter and member registration
+- Voting campaigns and election results
+- Event ticketing and referrals
+- M-Pesa and Paystack checkout integrations
+- Organizer registration and approval workflows
+- Admin and super-admin dashboards
+- Email and SMS notifications
+- Cloudinary image and media uploads
+
+## Tech Stack
+
+- Next.js 16
+- React 18
+- MongoDB with Mongoose
+- NextAuth
+- Tailwind CSS
+- Cloudinary
+- M-Pesa and Paystack
+- Nodemailer and SMS provider integration
+
+## Prerequisites
+
+- Node.js 18.18 or newer
+- npm
+- A MongoDB database
+- Accounts and API credentials for the integrations you plan to use
+
+## Local Setup
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Create a `.env.local` file in the project root. Use `.env.local.example`
+   or the variable list below if an example file is not available.
+
+3. Add the required values described below, then replace every placeholder
+   with a real local or test credential.
+
+4. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open [http://localhost:3000](http://localhost:3000).
+
+## Environment Variables
+
+The application uses environment variables for database access,
+authentication, payments, media uploads, and notifications. Keep secrets only
+in `.env.local` or your deployment provider; never commit them to source
+control.
+
+| Category | Variables |
+| --- | --- |
+| Database | `MONGODB_URI`, `MONGODB_URL`, `MONGO_DNS_SERVERS` |
+| Authentication | `AUTH_SECRET`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `JWT_SECRET`, `ADMIN_CREATION_SECRET`, `SUPERADMIN_SECRET_WORD` |
+| Cloudinary | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
+| M-Pesa | `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_PASSKEY`, `MPESA_SHORTCODE`, `MPESA_TILL_NUMBER`, `MPESA_STK_TRANSACTION_TYPE`, `MPESA_BASE_URL`, `MPESA_CALLBACK_URL`, `MPESA_ENV` |
+| Paystack | `PAYSTACK_SECRET_KEY` |
+| Email | `MAIL_HOST`, `MAIL_PORT`, `MAIL_SECURE`, `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FROM`, `BACKUP_EMAIL_TO`, `CONTACT_INBOX_EMAIL` |
+| SMS | `API_KEY`, `PARTNER_ID`, `SENDERID` |
+| Application | `PUBLIC_APP_URL`, `NODE_ENV`, `MERCH_PLATFORM_COMMISSION_PERCENT`, `VOTING_PLATFORM_COMMISSION_PERCENT` |
+
+Use strong, unique values for authentication secrets. For production, store
+credentials in the hosting provider's secret manager and configure the public
+application URL and callback URLs to match the deployed domain.
+
+> [!IMPORTANT]
+> If credentials were previously committed or shared, rotate the MongoDB,
+> authentication, payment, Cloudinary, email, and SMS secrets before deploying.
+
+## Available Scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the local development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Run the production build |
+| `npm run lint` | Run ESLint |
+
+The optional SMTP connectivity check can be run with:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+node scripts/check-smtp.js
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Project Structure
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+- `src/app` - Pages, layouts, API routes, and server actions
+- `src/components` - Shared UI and feature components
+- `src/lib` - Application utilities and integrations
+- `src/app/models` - Mongoose models
+- `public` - Static assets
+- `scripts` - Operational and diagnostic scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Deployment
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The project can be deployed to Vercel or another Next.js-compatible host.
+Configure all required environment variables in the hosting provider, provide
+a reachable public URL, and ensure M-Pesa and Paystack callback URLs point to
+the deployed API routes.
