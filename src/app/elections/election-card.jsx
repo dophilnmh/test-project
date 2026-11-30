@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
   canManageElection,
+  duplicatePostsMessage,
+  findDuplicatePostNames,
   isBranchUser,
   isElectionSuperAdmin,
 } from '@/lib/elections';
@@ -47,6 +49,7 @@ export default function ElectionCard({
   onApprove,
   onReject,
   onSubmit,
+  onDelete,
   onRefresh,
   onEdit,
 }) {
@@ -71,6 +74,7 @@ export default function ElectionCard({
   const [auditVisible, setAuditVisible] = useState(false);
   const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [postsText, setPostsText] = useState('');
+  const [deleteSetupOpen, setDeleteSetupOpen] = useState(false);
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -229,6 +233,21 @@ export default function ElectionCard({
     }
   }
 
+  async function reviewCandidateApplication(application, status) {
+    await perform(`candidate-${application._id}`, async () =>
+      getData(
+        await fetch(`/api/elections/${election._id}/candidate-applications`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            applicationId: application._id,
+            status,
+          }),
+        })
+      )
+    );
+  }
+
   async function updateVotingStatus(action) {
     if (action === 'close') {
       setCloseEmail(currentUser.email || '');
@@ -314,20 +333,25 @@ export default function ElectionCard({
   }
 
   async function savePosts() {
-    const posts = postsText
+    const lines = postsText
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [name, candidateText = ''] = line.split('|');
-        return {
-          name: name.trim(),
-          candidates: candidateText
-            .split(',')
-            .map((candidate) => candidate.trim())
-            .filter(Boolean),
-        };
-      });
+      .filter(Boolean);
+    const posts = lines.map((line) => {
+      const [name, candidateText = ''] = line.split('|');
+      return {
+        name: name.trim(),
+        candidates: candidateText
+          .split(',')
+          .map((candidate) => candidate.trim())
+          .filter(Boolean),
+      };
+    });
+    const duplicatePostNames = findDuplicatePostNames(posts);
+    if (duplicatePostNames.length) {
+      showError(duplicatePostsMessage(duplicatePostNames));
+      return;
+    }
     await perform('posts', async () => {
       const data = await getData(
         await fetch(`/api/elections/${election._id}/configuration`, {
@@ -339,6 +363,36 @@ export default function ElectionCard({
       setPostEditorOpen(false);
       return data;
     });
+  }
+
+  function duplicatePostNamesFromText(value) {
+    return findDuplicatePostNames(
+      value
+        .split(/\r?\n/)
+        .map((line) => ({ name: line.split('|')[0].trim() }))
+        .filter((post) => post.name)
+    );
+  }
+
+  async function copyCandidateRegistrationLink() {
+    const link = `${window.location.origin}/elections/${election._id}/register`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setMessage('Candidate registration link copied.');
+      setError('');
+    } catch {
+      showError(`Unable to copy the candidate registration link: ${link}`);
+    }
+  }
+
+  async function deleteSetup() {
+    setBusy('delete');
+    try {
+      const deleted = await onDelete(election._id);
+      if (deleted) setDeleteSetupOpen(false);
+    } finally {
+      setBusy('');
+    }
   }
 
   async function openPostEditor() {
@@ -354,6 +408,8 @@ export default function ElectionCard({
     );
     setPostEditorOpen(true);
   }
+
+  const postEditorDuplicates = duplicatePostNamesFromText(postsText);
 
   async function lookupVoter(event) {
     event.preventDefault();
@@ -532,6 +588,14 @@ export default function ElectionCard({
           </button>
           <button
             type="button"
+            disabled={busy === 'delete'}
+            onClick={() => setDeleteSetupOpen(true)}
+            className="rounded-lg border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-60"
+          >
+            Delete Setup
+          </button>
+          <button
+            type="button"
             disabled={busy === 'submit'}
             onClick={() => onSubmit(election._id)}
             className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
@@ -539,6 +603,93 @@ export default function ElectionCard({
             {busy === 'submit' ? 'Submitting…' : 'Submit for approval'}
           </button>
         </div>
+      ) : null}
+
+      {manager ? (
+        <section className="space-y-3 rounded-xl border border-border bg-background p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="font-semibold">Candidate applications</h4>
+              <p className="text-sm text-muted-foreground">
+                Share this public link with candidates.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={copyCandidateRegistrationLink}
+              className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+            >
+              Copy registration link
+            </button>
+          </div>
+          <Link
+            href={`/elections/${election._id}/register`}
+            className="block break-all text-sm text-primary underline"
+          >
+            /elections/{election._id}/register
+          </Link>
+          {(election.candidateApplications || []).length ? (
+            <div className="space-y-3">
+              {election.candidateApplications.map((application) => (
+                <div
+                  key={application._id}
+                  className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-[4rem_1fr_4rem]"
+                >
+                  <img
+                    src={application.photoUrl}
+                    alt={`${application.fullName} photo`}
+                    className="h-16 w-16 rounded-full border border-border object-cover"
+                  />
+                  <div className="min-w-0 text-sm">
+                    <p className="font-semibold">{application.fullName}</p>
+                    <p>{application.branch} · {application.postName}</p>
+                    {application.slogan ? (
+                      <p className="mt-1 text-muted-foreground">
+                        &quot;{application.slogan}&quot;
+                      </p>
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                      Status: {statusLabel(application.status)}
+                    </p>
+                    {application.status === 'pending' ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy === `candidate-${application._id}`}
+                          onClick={() =>
+                            reviewCandidateApplication(application, 'approved')
+                          }
+                          className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          Approve candidate
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === `candidate-${application._id}`}
+                          onClick={() =>
+                            reviewCandidateApplication(application, 'rejected')
+                          }
+                          className="rounded-md border border-destructive/40 px-2.5 py-1.5 text-xs font-semibold text-destructive disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                  <img
+                    src={application.logoUrl}
+                    alt={`${application.fullName} logo`}
+                    className="h-16 w-16 rounded border border-border object-contain"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No candidate applications have been submitted.
+            </p>
+          )}
+        </section>
       ) : null}
 
       {isPlatformOwner && election.status === 'pending_approval' ? (
@@ -825,10 +976,15 @@ export default function ElectionCard({
                   className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm font-normal"
                 />
               </label>
+              {postEditorDuplicates.length ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {duplicatePostsMessage(postEditorDuplicates)}
+                </p>
+              ) : null}
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={busy === 'posts'}
+                  disabled={busy === 'posts' || postEditorDuplicates.length > 0}
                   onClick={savePosts}
                   className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
                 >
@@ -851,6 +1007,37 @@ export default function ElectionCard({
             >
               Edit posts and candidates
             </button>
+          ) : null}
+          {deleteSetupOpen ? (
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby={`delete-election-${election._id}`}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            >
+              <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
+                <h3 id={`delete-election-${election._id}`} className="text-lg font-semibold">
+                  Are you sure you want to delete this election setup?
+                </h3>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteSetupOpen(false)}
+                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === 'delete'}
+                    onClick={deleteSetup}
+                    className="rounded-lg bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
+                  >
+                    {busy === 'delete' ? 'Deleting…' : 'Delete Setup'}
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : null}
         </div>
       ) : null}

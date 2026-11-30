@@ -343,6 +343,12 @@ function PublicEventsPageInner() {
             >
               View Past Events
             </Link>
+            <Link
+              href="/elections/public"
+              className="inline-flex items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary transition hover:bg-primary/15"
+            >
+              Open Elections
+            </Link>
           </div>
           <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
             {categoryOptions.map((category) => (

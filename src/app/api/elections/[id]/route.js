@@ -4,6 +4,9 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import ElectionVote from '@/app/models/ElectionVote';
+import Organizer from '@/app/models/Organizer';
+import User from '@/app/models/User';
 import {
   canViewElection,
   isBranchUser,
@@ -165,6 +168,93 @@ export async function PATCH(req, { params }) {
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to update election' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(_, { params }) {
+  try {
+    const session = await auth();
+    if (!session?.user?.email || !isPlatformOwner(session.user)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Only the Platform Owner can delete election setup.',
+        },
+        { status: session?.user ? 403 : 401 }
+      );
+    }
+
+    const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid election id' },
+        { status: 400 }
+      );
+    }
+
+    await connect();
+    const election = await Election.findOne({
+      _id: id,
+      createdByEmail: normalizeEmail(session.user.email),
+      status: { $in: ['draft', 'rejected'] },
+    });
+    if (!election) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Only the creator can delete a draft or rejected election.',
+        },
+        { status: 403 }
+      );
+    }
+    if (
+      election.votingStatus !== 'closed' ||
+      election.openedAt ||
+      (await ElectionVote.exists({ electionId: election._id }))
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'An election with voting activity cannot be deleted.',
+        },
+        { status: 409 }
+      );
+    }
+
+    const deletedElection = await Election.findOneAndDelete({
+      _id: election._id,
+      createdByEmail: normalizeEmail(session.user.email),
+      status: { $in: ['draft', 'rejected'] },
+      votingStatus: 'closed',
+      openedAt: null,
+    });
+    if (!deletedElection) {
+      return NextResponse.json(
+        { success: false, message: 'Election setup changed; refresh and try again.' },
+        { status: 409 }
+      );
+    }
+
+    await Promise.all([
+      User.updateOne(
+        { _id: election.electionSuperAdminId },
+        { $pull: { electionSuperAdminFor: election._id } }
+      ),
+      Organizer.updateOne(
+        { _id: election.electionSuperAdminId },
+        { $pull: { electionSuperAdminFor: election._id } }
+      ),
+    ]);
+
+    return NextResponse.json({
+      success: true,
+      message: 'Election setup deleted.',
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, message: error.message || 'Unable to delete election setup' },
       { status: 500 }
     );
   }

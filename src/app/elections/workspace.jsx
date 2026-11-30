@@ -5,6 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import ElectionCard from './election-card';
+import {
+  duplicatePostsMessage,
+  findDuplicatePostNames,
+} from '@/lib/elections';
 
 const EMPTY_FORM = {
   electionName: '',
@@ -65,6 +69,13 @@ function toPayload(form) {
   };
 }
 
+function postNamesFromText(value) {
+  return value
+    .split(/\r?\n/)
+    .map((line) => ({ name: line.split('|')[0].trim() }))
+    .filter((post) => post.name);
+}
+
 async function readResponse(response) {
   const data = await response.json();
   if (!response.ok || !data.success) {
@@ -90,6 +101,9 @@ export default function ElectionWorkspace({
   const [feedback, setFeedback] = useState('');
   const [issuedCodes, setIssuedCodes] = useState({});
   const [issuedCredential, setIssuedCredential] = useState(null);
+  const duplicatePosts = findDuplicatePostNames(
+    postNamesFromText(form.postsText)
+  );
 
   const loadElections = useCallback(async () => {
     setLoading(true);
@@ -118,6 +132,10 @@ export default function ElectionWorkspace({
   };
 
   const saveElection = async () => {
+    if (duplicatePosts.length) {
+      setError(duplicatePostsMessage(duplicatePosts));
+      return;
+    }
     setSaving(true);
     setError('');
     setFeedback('');
@@ -208,6 +226,26 @@ export default function ElectionWorkspace({
       await loadElections();
     } catch (rejectionError) {
       setError(rejectionError.message || 'Unable to return election for changes.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const deleteElection = async (electionId) => {
+    setBusyId(electionId);
+    setError('');
+    setFeedback('');
+    try {
+      const response = await fetch(`/api/elections/${electionId}`, {
+        method: 'DELETE',
+      });
+      const data = await readResponse(response);
+      setFeedback(data.message);
+      await loadElections();
+      return true;
+    } catch (deleteError) {
+      setError(deleteError.message || 'Unable to delete election setup.');
+      return false;
     } finally {
       setBusyId('');
     }
@@ -421,13 +459,18 @@ export default function ElectionWorkspace({
                       className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
                       placeholder={'Chairperson | Candidate A, Candidate B\nTreasurer | Candidate C, Candidate D'}
                     />
+                    {duplicatePosts.length ? (
+                      <span role="alert" className="mt-2 block text-sm font-normal text-destructive">
+                        {duplicatePostsMessage(duplicatePosts)}
+                      </span>
+                    ) : null}
                   </label>
                 </div>
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || duplicatePosts.length > 0}
                     onClick={saveElection}
                     className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
                   >
@@ -480,6 +523,7 @@ export default function ElectionWorkspace({
                     onApprove={approveElection}
                     onReject={rejectElection}
                     onSubmit={submitElection}
+                    onDelete={deleteElection}
                     onRefresh={loadElections}
                     onEdit={editElection}
                   />

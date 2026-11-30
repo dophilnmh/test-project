@@ -9,6 +9,18 @@ import {
   decryptElectionSecret,
   generateVoterReceipt,
 } from '@/lib/electionSecurity';
+import { normalizeEmail } from '@/lib/elections';
+import {
+  createVoterSession,
+  hashVoterSessionToken,
+  isValidVoterPhone,
+  voterIdentityMatches,
+  voterSessionCookieName,
+  VOTER_SESSION_MAX_AGE_SECONDS,
+} from '@/lib/electionVoterSession';
+
+const VERIFICATION_ERROR =
+  'Verification failed. Please check your details and try again.';
 
 async function recordFailedCodeAttempt(electionId, voter, attemptCount) {
   const locked = attemptCount >= 5;
@@ -36,12 +48,142 @@ async function recordFailedCodeAttempt(electionId, voter, attemptCount) {
   });
 }
 
+function ballotData(election, voter) {
+  const answeredPosts = new Set([
+    ...(voter.votedPosts || []),
+    ...(voter.abstainedPosts || []),
+  ]);
+  const ballotComplete = election.posts.every((post) =>
+    answeredPosts.has(String(post._id))
+  );
+
+  return {
+    success: true,
+    voter: { name: voter.name },
+    election: {
+      name: election.electionName,
+      posts: election.posts.map((post) => ({
+        id: String(post._id),
+        name: post.name,
+        candidates: post.candidates.map((candidate) => ({
+          id: String(candidate._id),
+          name: candidate.name,
+          photoUrl: candidate.photoUrl || '',
+          logoUrl: candidate.logoUrl || '',
+          slogan: candidate.slogan || '',
+          branch: candidate.branch || '',
+        })),
+      })),
+    },
+    votedPostIds: voter.votedPosts || [],
+    abstainedPostIds: voter.abstainedPosts || [],
+    ...(ballotComplete && voter.receiptIssuedAt
+      ? {
+          receiptNumber: decryptElectionSecret(voter.encryptedReceipt),
+          receiptIssuedAt: voter.receiptIssuedAt,
+        }
+      : {}),
+  };
+}
+
+async function loadElectionForVoting(id) {
+  return Election.findById(id).select(
+    '+voters.votingCodeHash +voters.receiptHash +voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt'
+  );
+}
+
+function prepareVoterSession(election, voter) {
+  if (!voter.ballotOpenedAt) {
+    voter.ballotOpenedAt = new Date();
+  }
+  if (!voter.receiptHash) {
+    const reservedReceipts = new Set(
+      election.voters.map((entry) => entry.receiptHash).filter(Boolean)
+    );
+    const receipt = generateVoterReceipt(reservedReceipts);
+    voter.receiptHash = receipt.fingerprint;
+    voter.encryptedReceipt = receipt.encryptedReceipt;
+  }
+  const answeredPosts = new Set([
+    ...(voter.votedPosts || []),
+    ...(voter.abstainedPosts || []),
+  ]);
+  const ballotComplete = election.posts.every((post) =>
+    answeredPosts.has(String(post._id))
+  );
+  if (ballotComplete && !voter.receiptIssuedAt) {
+    voter.receiptIssuedAt = new Date();
+  }
+}
+
+export async function GET(req, { params }) {
+  try {
+    const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid election id.' },
+        { status: 400 }
+      );
+    }
+    const cookieName = voterSessionCookieName(id);
+    const token = req.cookies.get(cookieName)?.value;
+    if (!token) {
+      return NextResponse.json(
+        { success: false, message: 'Voter session required.' },
+        { status: 401 }
+      );
+    }
+
+    await connect();
+    const election = await loadElectionForVoting(id);
+    if (
+      !election ||
+      election.status !== 'activated' ||
+      election.votingStatus !== 'open'
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'This election is not open for voting.' },
+        { status: 409 }
+      );
+    }
+    const sessionHash = hashVoterSessionToken(token);
+    const voter = election.voters.find(
+      (item) =>
+        item.votingSessionHash === sessionHash &&
+        item.votingSessionExpiresAt?.getTime() > Date.now()
+    );
+    if (!voter) {
+      const response = NextResponse.json(
+        { success: false, message: 'Voter session is invalid or expired.' },
+        { status: 401 }
+      );
+      response.cookies.set(cookieName, '', {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: process.env.NODE_ENV === 'production',
+        path: `/api/elections/${id}`,
+        maxAge: 0,
+      });
+      return response;
+    }
+
+    const response = NextResponse.json(ballotData(election, voter));
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, message: error.message || 'Unable to restore voter session.' },
+      { status: 500 }
+    );
+  }
+}
+
 export async function POST(req, { params }) {
   try {
-    const session = await auth();
+    const accountSession = await auth();
     if (
       ['branch_admin', 'branch_observer'].includes(
-        String(session?.user?.role || '')
+        String(accountSession?.user?.role || '')
       )
     ) {
       return NextResponse.json(
@@ -49,27 +191,38 @@ export async function POST(req, { params }) {
         { status: 403 }
       );
     }
+
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
-        { success: false, message: 'Invalid election id' },
-        { status: 400 }
-      );
-    }
-    const body = await req.json();
-    const membershipId = String(body?.membershipId || '').trim();
-    const votingCode = String(body?.votingCode || '').trim();
-    if (!membershipId || membershipId.length > 100 || !/^\d{8}$/.test(votingCode)) {
-      return NextResponse.json(
-        { success: false, message: 'Enter your Member No and 8-digit voter code.' },
+        { success: false, message: 'Invalid election id.' },
         { status: 400 }
       );
     }
 
+    const body = await req.json();
+    const membershipId = String(body?.membershipId || '').trim();
+    const fullName = String(body?.fullName || '').trim();
+    const email = normalizeEmail(body?.email);
+    const phone = String(body?.phone || '').trim();
+    const votingCode = String(body?.votingCode || '').trim();
+    if (
+      !membershipId ||
+      membershipId.length > 100 ||
+      !fullName ||
+      fullName.length > 120 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !isValidVoterPhone(phone) ||
+      !/^\d{8}$/.test(votingCode)
+    ) {
+      return NextResponse.json(
+        { success: false, message: VERIFICATION_ERROR },
+        { status: 401 }
+      );
+    }
+
     await connect();
-    const election = await Election.findById(id).select(
-      '+voters.votingCodeHash +voters.receiptHash +voters.encryptedReceipt'
-    );
+    const election = await loadElectionForVoting(id);
     if (
       !election ||
       election.status !== 'activated' ||
@@ -97,7 +250,7 @@ export async function POST(req, { params }) {
         },
       });
       return NextResponse.json(
-        { success: false, message: 'Member No or voter code is invalid.' },
+        { success: false, message: VERIFICATION_ERROR },
         { status: 401 }
       );
     }
@@ -106,55 +259,53 @@ export async function POST(req, { params }) {
       voter.votingCodeLockedUntil.getTime() > Date.now()
     ) {
       return NextResponse.json(
-        { success: false, message: 'Voter code temporarily locked. Try again later.' },
+        { success: false, message: 'Voter verification is temporarily locked. Try again later.' },
         { status: 429 }
       );
     }
-    if (!(await bcrypt.compare(votingCode, voter.votingCodeHash))) {
-      await recordFailedCodeAttempt(
-        election._id,
-        voter,
-        Number(voter.failedVotingCodeAttempts || 0) + 1
-      );
+
+    const codeValid = voter.votingCodeHash
+      ? await bcrypt.compare(votingCode, voter.votingCodeHash)
+      : false;
+    const identityMatches = voterIdentityMatches(voter, {
+      email,
+      fullName,
+      phone,
+    });
+    if (!codeValid || !identityMatches) {
+      if (!codeValid) {
+        await recordFailedCodeAttempt(
+          election._id,
+          voter,
+          Number(voter.failedVotingCodeAttempts || 0) + 1
+        );
+      } else {
+        await ElectionAuditLog.create({
+          electionId: election._id,
+          actorRole: 'voter',
+          action: 'voter_login_failed',
+          details: `Voter identity verification failed for branch ${voter.branch}.`,
+          metadata: {
+            membershipId: voter.membershipId,
+            branch: voter.branch,
+            reason: 'identity_mismatch',
+          },
+        });
+      }
       return NextResponse.json(
-        { success: false, message: 'Member No or voter code is invalid.' },
+        { success: false, message: VERIFICATION_ERROR },
         { status: 401 }
       );
     }
 
-    let voterChanged = false;
-    if (voter.failedVotingCodeAttempts || voter.votingCodeLockedUntil) {
-      voter.failedVotingCodeAttempts = 0;
-      voter.votingCodeLockedUntil = null;
-      voterChanged = true;
-    }
-    if (!voter.ballotOpenedAt) {
-      voter.ballotOpenedAt = new Date();
-      voterChanged = true;
-    }
-    if (!voter.receiptHash) {
-      const reservedReceipts = new Set(
-        election.voters.map((entry) => entry.receiptHash).filter(Boolean)
-      );
-      const receipt = generateVoterReceipt(reservedReceipts);
-      voter.receiptHash = receipt.fingerprint;
-      voter.encryptedReceipt = receipt.encryptedReceipt;
-      voterChanged = true;
-    }
-    const answeredPosts = new Set([
-      ...(voter.votedPosts || []),
-      ...(voter.abstainedPosts || []),
-    ]);
-    const ballotComplete = election.posts.every((post) =>
-      answeredPosts.has(String(post._id))
-    );
-    if (ballotComplete && !voter.receiptIssuedAt) {
-      voter.receiptIssuedAt = new Date();
-      voterChanged = true;
-    }
-    if (voterChanged) {
-      await election.save();
-    }
+    voter.failedVotingCodeAttempts = 0;
+    voter.votingCodeLockedUntil = null;
+    const voterSession = createVoterSession();
+    voter.votingSessionHash = voterSession.hash;
+    voter.votingSessionExpiresAt = voterSession.expiresAt;
+    prepareVoterSession(election, voter);
+    await election.save();
+
     await ElectionAuditLog.create({
       electionId: election._id,
       actorId: '',
@@ -168,32 +319,19 @@ export async function POST(req, { params }) {
       },
     });
 
-    return NextResponse.json({
-      success: true,
-      voter: { name: voter.name },
-      election: {
-        name: election.electionName,
-        posts: election.posts.map((post) => ({
-          id: String(post._id),
-          name: post.name,
-          candidates: post.candidates.map((candidate) => ({
-            id: String(candidate._id),
-            name: candidate.name,
-          })),
-        })),
-      },
-      votedPostIds: voter.votedPosts || [],
-      abstainedPostIds: voter.abstainedPosts || [],
-      ...(ballotComplete && voter.receiptIssuedAt
-        ? {
-            receiptNumber: decryptElectionSecret(voter.encryptedReceipt),
-            receiptIssuedAt: voter.receiptIssuedAt,
-          }
-        : {}),
+    const response = NextResponse.json(ballotData(election, voter));
+    response.headers.set('Cache-Control', 'no-store');
+    response.cookies.set(voterSessionCookieName(id), voterSession.token, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production',
+      path: `/api/elections/${id}`,
+      maxAge: VOTER_SESSION_MAX_AGE_SECONDS,
     });
+    return response;
   } catch (error) {
     return NextResponse.json(
-      { success: false, message: error.message || 'Unable to verify voter' },
+      { success: false, message: error.message || 'Unable to verify voter.' },
       { status: 500 }
     );
   }

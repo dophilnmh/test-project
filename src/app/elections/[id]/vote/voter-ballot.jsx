@@ -1,31 +1,85 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
 import { jsPDF } from 'jspdf';
+import { Check, ChevronLeft, ChevronRight, SkipForward } from 'lucide-react';
+import { getNextUnansweredPostIndex } from '@/lib/elections';
 
 async function responseData(response) {
   const data = await response.json();
   if (!response.ok || !data.success) {
-    throw new Error(data.message || 'The request could not be completed.');
+    const error = new Error(
+      data.message || 'The request could not be completed.'
+    );
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
 
 export default function VoterBallot({ electionId }) {
   const [membershipId, setMembershipId] = useState('');
+  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [votingCode, setVotingCode] = useState('');
   const [voter, setVoter] = useState(null);
   const [election, setElection] = useState(null);
   const [votedPostIds, setVotedPostIds] = useState([]);
   const [abstainedPostIds, setAbstainedPostIds] = useState([]);
+  const [currentPostIndex, setCurrentPostIndex] = useState(0);
   const [receiptNumber, setReceiptNumber] = useState('');
   const [receiptIssuedAt, setReceiptIssuedAt] = useState(null);
-  const [choices, setChoices] = useState({});
   const [loading, setLoading] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(true);
   const [busyPostId, setBusyPostId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+
+  const applySession = useCallback((data) => {
+    setVoter(data.voter);
+    setElection(data.election);
+    setVotedPostIds(data.votedPostIds || []);
+    setAbstainedPostIds(data.abstainedPostIds || []);
+    const firstUnansweredPostIndex = getNextUnansweredPostIndex(
+      data.election?.posts,
+      data.votedPostIds,
+      data.abstainedPostIds
+    );
+    setCurrentPostIndex(
+      firstUnansweredPostIndex >= 0
+        ? firstUnansweredPostIndex
+        : Math.max(0, (data.election?.posts?.length || 1) - 1)
+    );
+    setReceiptNumber(data.receiptNumber || '');
+    setReceiptIssuedAt(data.receiptIssuedAt || null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const response = await fetch(
+          `/api/elections/${electionId}/voter-session`,
+          { cache: 'no-store' }
+        );
+        if (response.status === 401) return;
+        const data = await responseData(response);
+        if (active) applySession(data);
+      } catch (sessionError) {
+        if (active) {
+          setError(sessionError.message || 'Unable to restore voter session.');
+        }
+      } finally {
+        if (active) setRestoringSession(false);
+      }
+    };
+    restoreSession();
+    return () => {
+      active = false;
+    };
+  }, [applySession, electionId]);
 
   const verifyVoter = async (event) => {
     event.preventDefault();
@@ -38,16 +92,22 @@ export default function VoterBallot({ electionId }) {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ membershipId, votingCode }),
+          body: JSON.stringify({
+            email,
+            fullName,
+            membershipId,
+            phone,
+            votingCode,
+          }),
         }
       );
       const data = await responseData(response);
-      setVoter(data.voter);
-      setElection(data.election);
-      setVotedPostIds(data.votedPostIds || []);
-      setAbstainedPostIds(data.abstainedPostIds || []);
-      setReceiptNumber(data.receiptNumber || '');
-      setReceiptIssuedAt(data.receiptIssuedAt || null);
+      applySession(data);
+      setEmail('');
+      setFullName('');
+      setMembershipId('');
+      setPhone('');
+      setVotingCode('');
     } catch (verifyError) {
       setError(verifyError.message || 'Unable to verify voter.');
     } finally {
@@ -55,13 +115,41 @@ export default function VoterBallot({ electionId }) {
     }
   };
 
-  const castVote = async (post) => {
-    const candidateId = choices[post.id];
-    if (!candidateId) {
-      setError('Select one candidate before casting your vote.');
-      return;
+  const applyProgress = (data) => {
+    const nextVotedPostIds = data.votedPostIds || [];
+    const nextAbstainedPostIds = data.abstainedPostIds || [];
+    setVotedPostIds(nextVotedPostIds);
+    setAbstainedPostIds(nextAbstainedPostIds);
+    if (data.receiptNumber) {
+      setReceiptNumber(data.receiptNumber);
+      setReceiptIssuedAt(data.receiptIssuedAt);
     }
+    const nextPostIndex = getNextUnansweredPostIndex(
+      election.posts,
+      nextVotedPostIds,
+      nextAbstainedPostIds
+    );
+    setCurrentPostIndex(
+      nextPostIndex >= 0 ? nextPostIndex : Math.max(0, election.posts.length - 1)
+    );
+  };
 
+  const refreshProgressAfterConflict = async (conflictMessage) => {
+    try {
+      const response = await fetch(
+        `/api/elections/${electionId}/voter-session`,
+        { cache: 'no-store' }
+      );
+      const data = await responseData(response);
+      applySession(data);
+      setError('');
+      setMessage('Your saved ballot progress was refreshed.');
+    } catch {
+      setError(conflictMessage);
+    }
+  };
+
+  const castVote = async (post, candidateId) => {
     setBusyPostId(post.id);
     setError('');
     setMessage('');
@@ -70,29 +158,29 @@ export default function VoterBallot({ electionId }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          membershipId,
-          votingCode,
           postId: post.id,
           candidateId,
         }),
       });
       const data = await responseData(response);
       setMessage(data.message);
-      setVotedPostIds(data.votedPostIds || []);
-      setAbstainedPostIds(data.abstainedPostIds || []);
-      if (data.receiptNumber) {
-        setReceiptNumber(data.receiptNumber);
-        setReceiptIssuedAt(data.receiptIssuedAt);
-      }
-      setChoices((previous) => ({ ...previous, [post.id]: '' }));
+      applyProgress(data);
     } catch (voteError) {
-      setError(voteError.message || 'Unable to record your vote.');
+      if (voteError.status === 409) {
+        await refreshProgressAfterConflict(voteError.message);
+      } else {
+        setError(voteError.message || 'Unable to record your vote.');
+      }
+      if (voteError.status === 401) {
+        setVoter(null);
+        setElection(null);
+      }
     } finally {
       setBusyPostId('');
     }
   };
 
-  const abstainFromPost = async (post) => {
+  const skipPost = async (post) => {
     setBusyPostId(post.id);
     setError('');
     setMessage('');
@@ -101,26 +189,35 @@ export default function VoterBallot({ electionId }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          membershipId,
-          votingCode,
           postId: post.id,
           abstain: true,
         }),
       });
       const data = await responseData(response);
       setMessage(data.message);
-      setVotedPostIds(data.votedPostIds || []);
-      setAbstainedPostIds(data.abstainedPostIds || []);
-      if (data.receiptNumber) {
-        setReceiptNumber(data.receiptNumber);
-        setReceiptIssuedAt(data.receiptIssuedAt);
-      }
+      applyProgress(data);
     } catch (voteError) {
-      setError(voteError.message || 'Unable to record abstention.');
+      if (voteError.status === 409) {
+        await refreshProgressAfterConflict(voteError.message);
+      } else {
+        setError(voteError.message || 'Unable to record abstention.');
+      }
+      if (voteError.status === 401) {
+        setVoter(null);
+        setElection(null);
+      }
     } finally {
       setBusyPostId('');
     }
   };
+
+  const moveToPreviousPost = () =>
+    setCurrentPostIndex((index) => Math.max(0, index - 1));
+
+  const moveToNextPost = () =>
+    setCurrentPostIndex((index) =>
+      Math.min((election?.posts?.length || 1) - 1, index + 1)
+    );
 
   const downloadReceipt = () => {
     if (!receiptNumber || !election) return;
@@ -177,23 +274,38 @@ export default function VoterBallot({ electionId }) {
             </p>
           ) : null}
 
-          {!voter ? (
+          {restoringSession ? (
+            <p className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+              Checking for an active voter session…
+            </p>
+          ) : !voter ? (
             <form
               onSubmit={verifyVoter}
               className="space-y-4 rounded-2xl border border-border bg-card p-6"
             >
               <label className="block text-sm font-medium">
-                Member No
+                Email Address
                 <input
                   required
-                  autoComplete="username"
-                  value={membershipId}
-                  onChange={(event) => setMembershipId(event.target.value)}
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
                   className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
                 />
               </label>
               <label className="block text-sm font-medium">
-                8-digit voter voting code
+                Full Name
+                <input
+                  required
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Unique Voting Code
                 <input
                   required
                   inputMode="numeric"
@@ -205,6 +317,27 @@ export default function VoterBallot({ electionId }) {
                     setVotingCode(event.target.value.replace(/\D/g, '').slice(0, 8))
                   }
                   className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-mono tracking-widest"
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Member Number
+                <input
+                  required
+                  autoComplete="username"
+                  value={membershipId}
+                  onChange={(event) => setMembershipId(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Phone Number
+                <input
+                  required
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
                 />
               </label>
               <button
@@ -220,106 +353,226 @@ export default function VoterBallot({ electionId }) {
               <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
                 Welcome, {voter.name}. Cast one vote for each post. Your choices cannot be viewed alongside your identity.
               </p>
-              {election.posts.map((post) => {
-                const hasVoted = votedPostIds.includes(post.id);
-                const hasAbstained = abstainedPostIds.includes(post.id);
-                return (
-                  <article
-                    key={post.id}
-                    className="rounded-2xl border border-border bg-card p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <h2 className="text-lg font-semibold">{post.name}</h2>
-                      <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {hasVoted
-                          ? 'Vote recorded'
-                          : hasAbstained
-                            ? 'Abstained'
-                            : 'Not yet submitted'}
+              <ol
+                aria-label="Election post progress"
+                className="grid gap-2 sm:grid-cols-2"
+              >
+                {election.posts.map((post, index) => {
+                  const hasVoted = votedPostIds.includes(post.id);
+                  const hasSkipped = abstainedPostIds.includes(post.id);
+                  const isCurrent = index === currentPostIndex;
+                  return (
+                    <li
+                      key={post.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-sm ${
+                        hasVoted || hasSkipped
+                          ? 'border-border bg-muted/50 opacity-55'
+                          : isCurrent
+                            ? 'border-primary bg-primary/10'
+                            : 'border-border bg-card'
+                      }`}
+                    >
+                      <span className="min-w-0 truncate font-medium">
+                        {index + 1}. {post.name}
                       </span>
-                    </div>
-                    {hasVoted || hasAbstained ? (
-                      <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300">
-                        {hasAbstained
-                          ? 'Your abstention for this post was recorded.'
-                          : 'Your ballot for this post was recorded.'}
-                      </p>
-                    ) : (
-                      <>
-                        <div className="mt-3 space-y-2">
-                          {post.candidates.map((candidate) => (
-                            <label
-                              key={candidate.id}
-                              className="flex cursor-pointer items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-sm hover:bg-muted"
-                            >
-                              <input
-                                type="radio"
-                                name={`post-${post.id}`}
-                                value={candidate.id}
-                                checked={choices[post.id] === candidate.id}
-                                onChange={() =>
-                                  setChoices((previous) => ({
-                                    ...previous,
-                                    [post.id]: candidate.id,
-                                  }))
-                                }
-                              />
-                              {candidate.name}
-                            </label>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busyPostId === post.id}
-                          onClick={() => castVote(post)}
-                          className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                        >
-                          {busyPostId === post.id ? 'Recording…' : 'Cast vote'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyPostId === post.id}
-                          onClick={() => abstainFromPost(post)}
-                          className="ml-2 mt-4 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-60"
-                        >
-                          Abstain / skip this post
-                        </button>
-                      </>
-                    )}
-                  </article>
-                );
-              })}
-              {receiptNumber ? (
-                <section className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-700 dark:text-emerald-300">
-                  <p className="font-semibold">
-                    Thank You, Your Vote Has Been Recorded
-                  </p>
-                  <p className="mt-2 text-sm">
-                    Secret receipt: <code>{receiptNumber}</code>
-                  </p>
-                  <p className="mt-1 text-xs">
-                    This receipt confirms participation only and does not show
-                    candidate choices.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={downloadReceipt}
-                    className="mt-3 rounded-lg border border-current px-3 py-2 text-sm font-semibold"
-                  >
-                    Download receipt PDF
-                  </button>
-                </section>
-              ) : null}
-              {!receiptNumber &&
-              election.posts.every(
+                      <span className="shrink-0 text-xs font-semibold">
+                        {hasVoted ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                            <Check className="h-4 w-4" /> Completed
+                          </span>
+                        ) : hasSkipped ? (
+                          'Skipped'
+                        ) : isCurrent ? (
+                          'Active'
+                        ) : (
+                          'Waiting'
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {election.posts.every(
                 (post) =>
                   votedPostIds.includes(post.id) ||
                   abstainedPostIds.includes(post.id)
               ) ? (
-                <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                  Your responses are being finalized. Re-enter your Member No
-                  and code to retrieve your receipt.
-                </p>
+                <section className="space-y-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
+                  <h2 className="text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                    Voting completed successfully.
+                  </h2>
+                  {abstainedPostIds.length ? (
+                    <p className="text-sm">
+                      Not voted for:{' '}
+                      {election.posts
+                        .filter((post) => abstainedPostIds.includes(post.id))
+                        .map((post) => post.name)
+                        .join(', ')}
+                    </p>
+                  ) : (
+                    <p className="text-sm">You voted for every post.</p>
+                  )}
+                  {receiptNumber ? (
+                    <div className="rounded-lg border border-emerald-500/30 bg-background/70 p-4">
+                      <p className="font-semibold">
+                        Secret receipt: <code>{receiptNumber}</code>
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        This confirms participation only and does not show candidate choices.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={downloadReceipt}
+                        className="mt-3 rounded-lg border border-current px-3 py-2 text-sm font-semibold"
+                      >
+                        Download receipt PDF
+                      </button>
+                    </div>
+                  ) : null}
+                </section>
+              ) : null}
+
+              {!election.posts.every(
+                (post) =>
+                  votedPostIds.includes(post.id) ||
+                  abstainedPostIds.includes(post.id)
+              ) && election.posts[currentPostIndex] ? (
+                (() => {
+                  const post = election.posts[currentPostIndex];
+                  const hasVoted = votedPostIds.includes(post.id);
+                  const hasSkipped = abstainedPostIds.includes(post.id);
+                  return (
+                    <article
+                      className={`rounded-2xl border border-border bg-card p-5 ${
+                        hasVoted || hasSkipped ? 'opacity-55' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+                            Post {currentPostIndex + 1} of {election.posts.length}
+                          </p>
+                          <h2 className="mt-1 text-xl font-bold">{post.name}</h2>
+                        </div>
+                        <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                          {hasVoted
+                            ? 'Completed'
+                            : hasSkipped
+                              ? 'Skipped'
+                              : 'Active post'}
+                        </span>
+                      </div>
+
+                      {hasVoted || hasSkipped ? (
+                        <p className="mt-4 text-sm text-muted-foreground">
+                          {hasVoted
+                            ? 'Your vote for this post has been recorded.'
+                            : 'You skipped this post. No vote was recorded.'}
+                        </p>
+                      ) : (
+                        <>
+                          {post.candidates.length ? (
+                            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                              {post.candidates.map((candidate) => (
+                                <article
+                                  key={candidate.id}
+                                  className="overflow-hidden rounded-xl border border-border bg-background"
+                                >
+                                  <div className="grid grid-cols-2 gap-3 p-4">
+                                    <div className="text-center">
+                                      {candidate.photoUrl ? (
+                                        <img
+                                          src={candidate.photoUrl}
+                                          alt={`${candidate.name} portrait`}
+                                          className="mx-auto h-28 w-28 rounded-full border border-border object-cover"
+                                        />
+                                      ) : (
+                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-border bg-muted text-3xl font-bold text-muted-foreground">
+                                          {candidate.name.slice(0, 1).toUpperCase()}
+                                        </div>
+                                      )}
+                                      <h3 className="mt-3 break-words font-semibold">
+                                        {candidate.name}
+                                      </h3>
+                                    </div>
+                                    <div className="text-center">
+                                      {candidate.logoUrl ? (
+                                        <img
+                                          src={candidate.logoUrl}
+                                          alt={`${candidate.name} campaign logo`}
+                                          className="mx-auto h-28 w-28 rounded-lg border border-border bg-white object-contain p-2"
+                                        />
+                                      ) : (
+                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-lg border border-border bg-muted text-xs text-muted-foreground">
+                                          No logo
+                                        </div>
+                                      )}
+                                      <p className="mt-3 min-h-10 break-words text-sm text-muted-foreground">
+                                        {candidate.slogan || 'No slogan provided'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="border-t border-border px-4 py-3">
+                                    <p className="text-center text-xs text-muted-foreground">
+                                      Post: {post.name}
+                                      {candidate.branch ? ` · ${candidate.branch}` : ''}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      disabled={busyPostId === post.id}
+                                      onClick={() => castVote(post, candidate.id)}
+                                      className="mt-3 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                                    >
+                                      {busyPostId === post.id ? 'Recording…' : 'Vote'}
+                                    </button>
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                          ) : (
+                            <p role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                              No candidates are approved for this post yet. Contact the election administrator.
+                            </p>
+                          )}
+                        </>
+                      )}
+
+                      <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-border pt-4">
+                        <button
+                          type="button"
+                          disabled={currentPostIndex === 0 || busyPostId === post.id}
+                          onClick={moveToPreviousPost}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                          Previous
+                        </button>
+                        {hasVoted || hasSkipped ? (
+                          <button
+                            type="button"
+                            disabled={currentPostIndex >= election.posts.length - 1}
+                            onClick={moveToNextPost}
+                            className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                          >
+                            Next
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyPostId === post.id}
+                            onClick={() => skipPost(post)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                          >
+                            <SkipForward className="h-4 w-4" />
+                            {busyPostId === post.id ? 'Saving…' : 'Skip'}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })()
               ) : null}
             </section>
           )}

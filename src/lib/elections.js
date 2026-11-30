@@ -13,6 +13,41 @@ export const hasSubmittedBallot = (voter) =>
     voter?.votedPosts?.length || voter?.abstainedPosts?.length
   );
 
+export function getNextUnansweredPostIndex(posts, votedPostIds, skippedPostIds) {
+  const completedPostIds = new Set(
+    [...(votedPostIds || []), ...(skippedPostIds || [])].map(String)
+  );
+  return (posts || []).findIndex(
+    (post) => !completedPostIds.has(String(post?._id || post?.id || ''))
+  );
+}
+
+export function findDuplicatePostNames(posts) {
+  const seen = new Map();
+  const duplicates = new Set();
+  for (const post of Array.isArray(posts) ? posts : []) {
+    const name = String(
+      typeof post === 'string' ? post : post?.name || ''
+    ).trim();
+    const normalizedName = name.toLowerCase();
+    if (!normalizedName) continue;
+    if (seen.has(normalizedName)) duplicates.add(seen.get(normalizedName));
+    else seen.set(normalizedName, name);
+  }
+  return [...duplicates];
+}
+
+export function duplicatePostsMessage(names) {
+  const uniqueNames = [...new Set(names || [])];
+  if (!uniqueNames.length) return '';
+  const joinedNames =
+    uniqueNames.length === 1
+      ? uniqueNames[0]
+      : `${uniqueNames.slice(0, -1).join(', ')} and ${uniqueNames.at(-1)}`;
+  const verb = uniqueNames.length === 1 ? 'has' : 'have';
+  return `Duplicate posts detected. ${joinedNames} ${verb} been entered more than once. Please remove the duplicates before continuing.`;
+}
+
 export const isElectionSuperAdmin = (user, election) => {
   const userId = String(user?.id || '');
   const assignedId = String(election?.electionSuperAdminId || '');
@@ -81,6 +116,10 @@ export function normalizeElectionPayload(body, requireComplete = false) {
           : [],
       }))
     : [];
+  const duplicatePostNames = findDuplicatePostNames(posts);
+  if (duplicatePostNames.length) {
+    return { error: duplicatePostsMessage(duplicatePostNames) };
+  }
   const voters = Array.isArray(body?.voters)
     ? body.voters.map((voter) => ({
         name: String(voter?.name || '').trim(),

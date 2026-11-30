@@ -140,6 +140,7 @@ export async function POST(req, { params }) {
         importedVoters.push({
           ...previous,
           ...voter,
+          phone: voter.phone || previous.phone || '',
           votingCodeHash: previous.votingCodeHash,
           votingCodeFingerprint: previous.votingCodeFingerprint,
           encryptedVotingCode: previous.encryptedVotingCode,

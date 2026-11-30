@@ -5,6 +5,10 @@ const { Schema } = mongoose;
 const candidateSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
+    photoUrl: { type: String, default: '', trim: true },
+    logoUrl: { type: String, default: '', trim: true },
+    slogan: { type: String, default: '', trim: true, maxlength: 240 },
+    branch: { type: String, default: '', trim: true },
   }
 );
 
@@ -15,11 +19,31 @@ const postSchema = new Schema(
   }
 );
 
+const candidateApplicationSchema = new Schema(
+  {
+    fullName: { type: String, required: true, trim: true, maxlength: 120 },
+    fullNameLower: { type: String, required: true, trim: true, lowercase: true },
+    photoUrl: { type: String, required: true, trim: true },
+    logoUrl: { type: String, required: true, trim: true },
+    slogan: { type: String, default: '', trim: true, maxlength: 240 },
+    branch: { type: String, required: true, trim: true },
+    postId: { type: Schema.Types.ObjectId, required: true },
+    postName: { type: String, required: true, trim: true },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
+    },
+  },
+  { timestamps: true }
+);
+
 const voterSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
     membershipId: { type: String, required: true, trim: true },
     email: { type: String, default: '', trim: true, lowercase: true },
+    phone: { type: String, default: '', trim: true },
     branch: { type: String, default: '', trim: true },
     votingCodeHash: { type: String, default: '', select: false },
     votingCodeFingerprint: { type: String, default: undefined, select: false },
@@ -32,6 +56,8 @@ const voterSchema = new Schema(
     receiptIssuedAt: { type: Date, default: null },
     failedVotingCodeAttempts: { type: Number, default: 0, min: 0 },
     votingCodeLockedUntil: { type: Date, default: null },
+    votingSessionHash: { type: String, default: undefined, select: false },
+    votingSessionExpiresAt: { type: Date, default: null, select: false },
   },
   { _id: false }
 );
@@ -63,6 +89,7 @@ const electionSchema = new Schema(
     },
     branches: { type: [String], default: [] },
     posts: { type: [postSchema], default: [] },
+    candidateApplications: { type: [candidateApplicationSchema], default: [] },
     voters: { type: [voterSchema], default: [] },
     status: {
       type: String,

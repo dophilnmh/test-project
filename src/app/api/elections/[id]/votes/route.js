@@ -1,5 +1,4 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import { auth } from '@/app/auth';
@@ -9,34 +8,13 @@ import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import {
+  getNextUnansweredPostIndex,
   isPlatformOwner,
 } from '@/lib/elections';
-
-async function recordFailedCodeAttempt(electionId, voter, attemptCount) {
-  const locked = attemptCount >= 5;
-  await Election.updateOne(
-    { _id: electionId, 'voters.membershipId': voter.membershipId },
-    {
-      $set: {
-        'voters.$.failedVotingCodeAttempts': locked ? 0 : attemptCount,
-        'voters.$.votingCodeLockedUntil': locked
-          ? new Date(Date.now() + 15 * 60 * 1000)
-          : null,
-      },
-    }
-  );
-  await ElectionAuditLog.create({
-    electionId,
-    actorRole: 'voter',
-    action: 'voter_login_failed',
-    details: `Voter code verification failed for branch ${voter.branch}.`,
-    metadata: {
-      membershipId: voter.membershipId,
-      branch: voter.branch,
-      reason: 'invalid_voter_code',
-    },
-  });
-}
+import {
+  hashVoterSessionToken,
+  voterSessionCookieName,
+} from '@/lib/electionVoterSession';
 
 export async function GET(_, { params }) {
   try {
@@ -94,7 +72,6 @@ export async function GET(_, { params }) {
 }
 
 export async function POST(req, { params }) {
-  let voterCode = '';
   try {
     const session = await auth();
     if (
@@ -115,27 +92,31 @@ export async function POST(req, { params }) {
       );
     }
     const body = await req.json();
-    const membershipId = String(body?.membershipId || '').trim();
-    voterCode = String(body?.votingCode || '').trim();
     const postId = String(body?.postId || '').trim();
     const candidateId = String(body?.candidateId || '').trim();
     const abstain = body?.abstain === true;
     if (
-      !membershipId ||
-      membershipId.length > 100 ||
-      !/^\d{8}$/.test(voterCode) ||
       !mongoose.Types.ObjectId.isValid(postId) ||
       (!abstain && !mongoose.Types.ObjectId.isValid(candidateId))
     ) {
       return NextResponse.json(
-        { success: false, message: 'Invalid voter or ballot details.' },
+        { success: false, message: 'Invalid ballot details.' },
         { status: 400 }
       );
     }
 
+    const token = req.cookies.get(voterSessionCookieName(id))?.value;
+    if (!token) {
+      return NextResponse.json(
+        { success: false, message: 'A valid voter session is required.' },
+        { status: 401 }
+      );
+    }
+    const sessionHash = hashVoterSessionToken(token);
+
     await connect();
     const election = await Election.findById(id).select(
-      '+voters.votingCodeHash +voters.encryptedReceipt'
+      '+voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt'
     );
     if (
       !election ||
@@ -149,42 +130,12 @@ export async function POST(req, { params }) {
     }
     const voter = election.voters.find(
       (item) =>
-        item.membershipId.toLowerCase() === membershipId.toLowerCase()
+        item.votingSessionHash === sessionHash &&
+        item.votingSessionExpiresAt?.getTime() > Date.now()
     );
     if (!voter) {
-      await ElectionAuditLog.create({
-        electionId: id,
-        actorRole: 'voter',
-        action: 'voter_login_failed',
-        details: 'Voter ballot submission failed for an unrecognized Member No.',
-        metadata: {
-          membershipId,
-          branch: '',
-          reason: 'unknown_member_no',
-        },
-      });
       return NextResponse.json(
-        { success: false, message: 'Member No or voter code is invalid.' },
-        { status: 401 }
-      );
-    }
-    if (
-      voter.votingCodeLockedUntil &&
-      voter.votingCodeLockedUntil.getTime() > Date.now()
-    ) {
-      return NextResponse.json(
-        { success: false, message: 'Voter code temporarily locked. Try again later.' },
-        { status: 429 }
-      );
-    }
-    if (!(await bcrypt.compare(voterCode, voter.votingCodeHash))) {
-      await recordFailedCodeAttempt(
-        election._id,
-        voter,
-        Number(voter.failedVotingCodeAttempts || 0) + 1
-      );
-      return NextResponse.json(
-        { success: false, message: 'Member No or voter code is invalid.' },
+        { success: false, message: 'Voter session is invalid or expired.' },
         { status: 401 }
       );
     }
@@ -194,6 +145,26 @@ export async function POST(req, { params }) {
       return NextResponse.json(
         { success: false, message: 'Choose a candidate for a valid election post.' },
         { status: 400 }
+      );
+    }
+    const postIndex = election.posts.findIndex(
+      (item) => String(item._id) === postId
+    );
+    const nextPostIndex = getNextUnansweredPostIndex(
+      election.posts,
+      voter.votedPosts,
+      voter.abstainedPosts
+    );
+    if (postIndex !== nextPostIndex) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            nextPostIndex < 0
+              ? 'All posts have already been completed.'
+              : 'Vote or skip the current post before continuing.',
+        },
+        { status: 409 }
       );
     }
     if (!voter.encryptedReceipt) {
@@ -208,6 +179,38 @@ export async function POST(req, { params }) {
         $elemMatch: { _id: new mongoose.Types.ObjectId(candidateId) },
       };
     }
+    const voterProgressConditions = [
+      { votedPosts: { $ne: postId } },
+      { abstainedPosts: { $ne: postId } },
+      ...election.posts.slice(0, postIndex).map((previousPost) => ({
+        $or: [
+          { votedPosts: String(previousPost._id) },
+          { abstainedPosts: String(previousPost._id) },
+        ],
+      })),
+    ];
+    const voterArrayProgressConditions = voterProgressConditions.map(
+      (condition) => {
+        if (condition.$or) {
+          return {
+            $or: condition.$or.map((entry) => ({
+              ...(entry.votedPosts
+                ? { 'voter.votedPosts': entry.votedPosts }
+                : {}),
+              ...(entry.abstainedPosts
+                ? { 'voter.abstainedPosts': entry.abstainedPosts }
+                : {}),
+            })),
+          };
+        }
+        return Object.fromEntries(
+          Object.entries(condition).map(([field, value]) => [
+            `voter.${field}`,
+            value,
+          ])
+        );
+      }
+    );
 
     const dbSession = await mongoose.startSession();
     try {
@@ -221,9 +224,9 @@ export async function POST(req, { params }) {
             voters: {
               $elemMatch: {
                 membershipId: voter.membershipId,
-                votingCodeHash: voter.votingCodeHash,
-                votedPosts: { $ne: postId },
-                abstainedPosts: { $ne: postId },
+                votingSessionHash: sessionHash,
+                votingSessionExpiresAt: { $gt: new Date() },
+                $and: voterProgressConditions,
               },
             },
           },
@@ -233,23 +236,35 @@ export async function POST(req, { params }) {
                 ? 'voters.$[voter].abstainedPosts'
                 : 'voters.$[voter].votedPosts']: postId,
             },
-            $set: {
-              'voters.$[voter].failedVotingCodeAttempts': 0,
-              'voters.$[voter].votingCodeLockedUntil': null,
-            },
           },
           {
             arrayFilters: [
               {
                 'voter.membershipId': voter.membershipId,
-                'voter.votedPosts': { $ne: postId },
-                'voter.abstainedPosts': { $ne: postId },
+                'voter.votingSessionHash': sessionHash,
+                'voter.votingSessionExpiresAt': { $gt: new Date() },
+                $and: voterArrayProgressConditions,
               },
             ],
             session: dbSession,
           }
         );
         if (!updated.modifiedCount) {
+          const sessionStillValid = await Election.exists({
+            _id: id,
+            status: 'activated',
+            votingStatus: 'open',
+            voters: {
+              $elemMatch: {
+                membershipId: voter.membershipId,
+                votingSessionHash: sessionHash,
+                votingSessionExpiresAt: { $gt: new Date() },
+              },
+            },
+          });
+          if (!sessionStillValid) {
+            throw new Error('Voter session is invalid or expired.');
+          }
           throw new Error('You have already voted for this post.');
         }
         if (!abstain) {
@@ -288,12 +303,17 @@ export async function POST(req, { params }) {
     }
 
     const updatedElection = await Election.findById(id).select(
-      '+voters.votedPosts +voters.abstainedPosts +voters.encryptedReceipt +voters.receiptIssuedAt'
+      '+voters.votedPosts +voters.abstainedPosts +voters.encryptedReceipt +voters.receiptIssuedAt +voters.votingSessionHash'
     );
     const updatedVoter = updatedElection?.voters.find(
-      (item) =>
-        item.membershipId.toLowerCase() === membershipId.toLowerCase()
+      (item) => item.votingSessionHash === sessionHash
     );
+    if (!updatedVoter) {
+      return NextResponse.json(
+        { success: false, message: 'Voter session is invalid or expired.' },
+        { status: 401 }
+      );
+    }
     const answeredPosts = new Set([
       ...(updatedVoter?.votedPosts || []),
       ...(updatedVoter?.abstainedPosts || []),
@@ -327,13 +347,14 @@ export async function POST(req, { params }) {
     });
   } catch (error) {
     const duplicateVote = error.message === 'You have already voted for this post.';
+    const invalidSession = error.message === 'Voter session is invalid or expired.';
     return NextResponse.json(
       {
         success: false,
         message:
           error.message || 'Unable to record your vote. Please try again.',
       },
-      { status: duplicateVote ? 409 : 500 }
+      { status: invalidSession ? 401 : duplicateVote ? 409 : 500 }
     );
   }
 }

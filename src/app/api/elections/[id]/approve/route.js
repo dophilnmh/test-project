@@ -5,7 +5,12 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { isPlatformOwner, normalizeEmail } from '@/lib/elections';
+import {
+  duplicatePostsMessage,
+  findDuplicatePostNames,
+  isPlatformOwner,
+  normalizeEmail,
+} from '@/lib/elections';
 
 export async function POST(_, { params }) {
   let approvedElectionId = '';
@@ -33,12 +38,34 @@ export async function POST(_, { params }) {
       );
     }
 
+    await connect();
+    const pendingElection = await Election.findOne({
+      _id: id,
+      status: 'pending_approval',
+    })
+      .select('posts')
+      .lean();
+    if (!pendingElection) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Election not found or it is no longer pending approval.',
+        },
+        { status: 409 }
+      );
+    }
+    const duplicatePostNames = findDuplicatePostNames(pendingElection.posts);
+    if (duplicatePostNames.length) {
+      return NextResponse.json(
+        { success: false, message: duplicatePostsMessage(duplicatePostNames) },
+        { status: 409 }
+      );
+    }
+
     const activationCode = randomBytes(24).toString('hex').toUpperCase();
     activationCodeHash = createHash('sha256')
       .update(activationCode)
       .digest('hex');
-
-    await connect();
     const election = await Election.findOneAndUpdate(
       { _id: id, status: 'pending_approval' },
       {

@@ -5,7 +5,12 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { isElectionSuperAdmin, normalizeEmail } from '@/lib/elections';
+import {
+  duplicatePostsMessage,
+  findDuplicatePostNames,
+  isElectionSuperAdmin,
+  normalizeEmail,
+} from '@/lib/elections';
 
 export async function POST(req, { params }) {
   let activatedElectionId = '';
@@ -55,6 +60,13 @@ export async function POST(req, { params }) {
           message: 'Only the assigned Election Super Admin can activate this election.',
         },
         { status: 403 }
+      );
+    }
+    const duplicatePostNames = findDuplicatePostNames(assignedElection.posts);
+    if (duplicatePostNames.length) {
+      return NextResponse.json(
+        { success: false, message: duplicatePostsMessage(duplicatePostNames) },
+        { status: 409 }
       );
     }
     activatedAt = new Date();

@@ -51,6 +51,7 @@ export async function GET(_, { params }) {
       voter.membershipId,
       voter.branch,
       voter.email,
+      voter.phone || '',
       decryptElectionSecret(voter.encryptedVotingCode),
     ]);
     await ElectionAuditLog.create({
@@ -70,6 +71,7 @@ export async function GET(_, { params }) {
         { header: 'Member No', key: 'memberNo', width: 20 },
         { header: 'Branch', key: 'branch', width: 24 },
         { header: 'Email', key: 'email', width: 32 },
+        { header: 'Phone', key: 'phone', width: 20 },
         { header: 'Voter voting code', key: 'code', width: 22 },
       ],
       rows

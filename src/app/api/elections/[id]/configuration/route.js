@@ -5,7 +5,12 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { canManageElection, normalizeEmail } from '@/lib/elections';
+import {
+  canManageElection,
+  duplicatePostsMessage,
+  findDuplicatePostNames,
+  normalizeEmail,
+} from '@/lib/elections';
 
 function normalizePosts(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) {
@@ -41,9 +46,9 @@ function normalizePosts(value) {
       })),
     });
   }
-  const normalizedNames = posts.map((post) => post.name.toLowerCase());
-  if (new Set(normalizedNames).size !== normalizedNames.length) {
-    return { error: 'Post names must be unique.' };
+  const duplicatePostNames = findDuplicatePostNames(posts);
+  if (duplicatePostNames.length) {
+    return { error: duplicatePostsMessage(duplicatePostNames) };
   }
   return { posts };
 }

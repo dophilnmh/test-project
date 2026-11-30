@@ -10,12 +10,14 @@ import {
   normalizeEmail,
 } from '@/lib/elections';
 import { provisionVoterCode } from '@/lib/electionAccounts';
+import { isValidVoterPhone } from '@/lib/electionVoterSession';
 
 function safeVoter(voter) {
   return {
     name: voter.name,
     membershipId: voter.membershipId,
     email: voter.email,
+    phone: voter.phone || '',
     branch: voter.branch,
   };
 }
@@ -139,15 +141,22 @@ export async function POST(req, { params }) {
       const name = String(body?.name || '').trim();
       const branch = String(body?.branch || '').trim();
       const email = normalizeEmail(body?.email);
-      if (!name || !branch) {
+      const phone = String(body?.phone || '').trim();
+      if (!name || !branch || !email || !phone) {
         return NextResponse.json(
-          { success: false, message: 'Name and branch are required.' },
+          { success: false, message: 'Name, email, phone, and branch are required.' },
           { status: 400 }
         );
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return NextResponse.json(
           { success: false, message: 'Enter a valid voter email address.' },
+          { status: 400 }
+        );
+      }
+      if (!isValidVoterPhone(phone)) {
+        return NextResponse.json(
+          { success: false, message: 'Enter a valid voter phone number.' },
           { status: 400 }
         );
       }
@@ -175,6 +184,7 @@ export async function POST(req, { params }) {
         membershipId,
         branch,
         email,
+        phone,
         votingCodeHash: code.hash,
         votingCodeFingerprint: code.fingerprint,
         encryptedVotingCode: code.encryptedCode,
@@ -227,6 +237,16 @@ export async function POST(req, { params }) {
           );
         }
         voter.email = email;
+      }
+      if (body?.phone !== undefined) {
+        const phone = String(body.phone || '').trim();
+        if (phone && !isValidVoterPhone(phone)) {
+          return NextResponse.json(
+            { success: false, message: 'Enter a valid voter phone number.' },
+            { status: 400 }
+          );
+        }
+        voter.phone = phone;
       }
       if (body?.branch !== undefined) {
         const branch = String(body.branch).trim();

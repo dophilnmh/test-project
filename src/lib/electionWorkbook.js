@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { isValidVoterPhone } from '@/lib/electionVoterSession';
 
 function cellText(cell) {
   return String(cell?.text || '').trim();
@@ -29,10 +30,11 @@ export async function parseVoterWorkbook(buffer) {
   const memberNumberColumn =
     headers.get('memberno') || headers.get('membershipno');
   const branchColumn = headers.get('branch');
-  const emailColumn = headers.get('email');
+  const emailColumn = headers.get('email') || headers.get('emailaddress');
+  const phoneColumn = headers.get('phone') || headers.get('phonenumber');
   if (!nameColumn || !memberNumberColumn || !branchColumn) {
     throw new Error(
-      'Required workbook headers are Name, Member No, and Branch. Email is optional.'
+      'Required workbook headers are Name, Member No, and Branch. Email and Phone are optional columns.'
     );
   }
 
@@ -45,8 +47,15 @@ export async function parseVoterWorkbook(buffer) {
       membershipId: cellText(row.getCell(memberNumberColumn)),
       branch: cellText(row.getCell(branchColumn)),
       email: emailColumn ? cellText(row.getCell(emailColumn)).toLowerCase() : '',
+      phone: phoneColumn ? cellText(row.getCell(phoneColumn)) : '',
     };
-    if (!voter.name && !voter.membershipId && !voter.branch && !voter.email) {
+    if (
+      !voter.name &&
+      !voter.membershipId &&
+      !voter.branch &&
+      !voter.email &&
+      !voter.phone
+    ) {
       continue;
     }
     if (!voter.name || !voter.membershipId || !voter.branch) {
@@ -56,6 +65,9 @@ export async function parseVoterWorkbook(buffer) {
     }
     if (voter.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(voter.email)) {
       throw new Error(`Row ${rowNumber} contains an invalid email address.`);
+    }
+    if (voter.phone && !isValidVoterPhone(voter.phone)) {
+      throw new Error(`Row ${rowNumber} contains an invalid phone number.`);
     }
     const memberKey = voter.membershipId.toLowerCase();
     if (memberNumbers.has(memberKey)) {
