@@ -316,6 +316,14 @@ export default function ElectionWorkspace({
                 <RefreshCw className="h-4 w-4" />
                 Refresh
               </button>
+              {isPlatformOwner ? (
+                <Link
+                  href="/admin/elections"
+                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
+                >
+                  Hosting administration
+                </Link>
+              ) : null}
             </div>
           </header>
 

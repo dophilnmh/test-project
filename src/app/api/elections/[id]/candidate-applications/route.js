@@ -33,12 +33,21 @@ export async function GET(_, { params }) {
 
     await connect();
     const election = await Election.findById(id)
-      .select('electionName branches posts')
+      .select('electionName branches posts status packageSnapshot')
       .lean();
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found.' },
         { status: 404 }
+      );
+    }
+    if (
+      election.packageSnapshot?.packageId &&
+      !['approved', 'activated'].includes(election.status)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Candidate registration opens after the election request is approved.' },
+        { status: 409 }
       );
     }
 
@@ -108,11 +117,22 @@ export async function POST(req, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id).select('branches posts').lean();
+    const election = await Election.findById(id)
+      .select('branches posts status packageSnapshot')
+      .lean();
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found.' },
         { status: 404 }
+      );
+    }
+    if (
+      election.packageSnapshot?.packageId &&
+      !['approved', 'activated'].includes(election.status)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Candidate registration opens after the election request is approved.' },
+        { status: 409 }
       );
     }
     const duplicatePostNames = findDuplicatePostNames(election.posts);
@@ -252,6 +272,15 @@ export async function PATCH(req, { params }) {
       );
     }
     if (
+      election.packageSnapshot?.packageId &&
+      !['approved', 'activated'].includes(election.status)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Candidate applications can only be managed after approval.' },
+        { status: 409 }
+      );
+    }
+    if (
       election.votingStatus !== 'closed' ||
       (await ElectionVote.exists({ electionId: election._id }))
     ) {
@@ -289,6 +318,22 @@ export async function PATCH(req, { params }) {
         { status: 409 }
       );
     }
+    if (
+      status === 'approved' &&
+      election.packageSnapshot?.candidateLimit > 0 &&
+      election.posts.reduce(
+        (count, item) => count + (item.candidates?.length || 0),
+        0
+      ) >= election.packageSnapshot.candidateLimit
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `This package allows at most ${election.packageSnapshot.candidateLimit} candidates.`,
+        },
+        { status: 409 }
+      );
+    }
 
     const applicationFilter = {
       _id: application._id,
@@ -315,6 +360,26 @@ export async function PATCH(req, { params }) {
         _id: election._id,
         votingStatus: 'closed',
         candidateApplications: { $elemMatch: applicationFilter },
+        ...(status === 'approved' && election.packageSnapshot?.candidateLimit > 0
+          ? {
+              $expr: {
+                $lt: [
+                  {
+                    $sum: {
+                      $map: {
+                        input: { $ifNull: ['$posts', []] },
+                        as: 'post',
+                        in: {
+                          $size: { $ifNull: ['$$post.candidates', []] },
+                        },
+                      },
+                    },
+                  },
+                  election.packageSnapshot.candidateLimit,
+                ],
+              },
+            }
+          : {}),
         ...(status === 'approved'
           ? {
               posts: {

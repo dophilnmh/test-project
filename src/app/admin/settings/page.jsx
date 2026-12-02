@@ -16,6 +16,8 @@ export default function AdminSettingsPage() {
     notificationSmsEnabled: false,
     merchandiseCommissionPercent: 15,
     votingCommissionPercent: 20,
+    smsTopUpPaybill: '4093753',
+    smsTopUpAccount: 'Emmat',
   });
 
   useEffect(() => {
@@ -72,11 +74,11 @@ export default function AdminSettingsPage() {
           Superadmin Settings
         </p>
         <h1 className="mt-2 text-3xl font-bold text-foreground">
-          Profile notification preferences
+          System and notification settings
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Set the mobile number and channels used when new organizer events are
-          submitted.
+          Manage Super Admin notifications and the payment details used to top
+          up SMS credits.
         </p>
       </header>
 
@@ -179,6 +181,54 @@ export default function AdminSettingsPage() {
                   votingCommissionPercent: e.target.value,
                 }))
               }
+              className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-border bg-card/80 p-5">
+        <div>
+          <h2 className="text-lg font-semibold text-foreground">
+            SMS top-up details
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            These details are shown to Super Admins when the SMS balance needs
+            a top-up.
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Paybill
+            </label>
+            <input
+              inputMode="numeric"
+              value={form.smsTopUpPaybill || ''}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  smsTopUpPaybill: e.target.value,
+                }))
+              }
+              placeholder="4093753"
+              className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Account number / name
+            </label>
+            <input
+              value={form.smsTopUpAccount || ''}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  smsTopUpAccount: e.target.value,
+                }))
+              }
+              placeholder="Emmat"
+              maxLength={100}
               className="w-full rounded border border-input bg-background px-3 py-2 text-sm"
             />
           </div>

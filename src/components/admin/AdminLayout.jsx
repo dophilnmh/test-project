@@ -42,6 +42,12 @@ const menuItems = [
   { icon: Store, label: 'Shop', href: '/admin/shop' },
   { icon: Vote, label: 'Polls CRUD', href: '/admin/voting' },
   { icon: ShieldCheck, label: 'Election Management System', href: '/elections' },
+  {
+    icon: ShieldCheck,
+    label: 'Election Hosting',
+    href: '/admin/elections',
+    superadminOnly: true,
+  },
   { icon: Trophy, label: 'Competitions CRUD', href: '/admin/competitions' },
   { icon: BookText, label: 'Blogs', href: '/admin/blogs' },
   { icon: Mail, label: 'Contact Inbox', href: '/admin/contact' },
@@ -270,24 +276,26 @@ export const AdminLayout = ({ children }) => {
 
         <ScrollArea className="min-h-0 flex-1 pr-1">
           <nav className="space-y-2">
-            {menuItems.map((item) => {
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
-                    active
-                      ? 'bg-sidebar-primary text-sidebar-primary-foreground'
-                      : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'
-                  }`}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  <item.icon className="h-4.5 w-4.5" />
-                  {item.label}
-                </Link>
-              );
-            })}
+            {menuItems
+              .filter((item) => !item.superadminOnly || role === 'superadmin')
+              .map((item) => {
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                      active
+                        ? 'bg-sidebar-primary text-sidebar-primary-foreground'
+                        : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'
+                    }`}
+                    onClick={() => setMobileOpen(false)}
+                  >
+                    <item.icon className="h-4.5 w-4.5" />
+                    {item.label}
+                  </Link>
+                );
+              })}
           </nav>
         </ScrollArea>
 

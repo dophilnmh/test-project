@@ -5,6 +5,7 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import { getSMSBalance, hasSMSCredits } from '@/lib/smsBalance';
 import { sendMailSafe } from '@/lib/mailer';
 import { generateNumericCode } from '@/lib/electionSecurity';
 import {
@@ -181,7 +182,11 @@ export async function POST(req, { params }) {
           closeConfirmationFailedAttempts: { $lt: 5 },
         },
         {
-          $set: { votingStatus: 'closed', closedAt },
+          $set: {
+            votingStatus: 'closed',
+            closedAt,
+            lifecycleStatus: 'completed',
+          },
           $unset: {
             closeConfirmationCodeHash: '',
             closeConfirmationExpiresAt: '',
@@ -230,7 +235,7 @@ export async function POST(req, { params }) {
       );
       return NextResponse.json({
         success: true,
-        message: 'Election closed. Voting has stopped and final results are now unlocked.',
+        message: 'Election completed. Voting has stopped. Results will be released once hosting payment is confirmed.',
         votingStatus: 'closed',
       });
     }
@@ -240,6 +245,31 @@ export async function POST(req, { params }) {
         { success: false, message: `Election is already ${action}.` },
         { status: 409 }
       );
+    }
+
+    if (action === 'open') {
+      let smsBalance;
+      try {
+        smsBalance = await getSMSBalance();
+      } catch (error) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `SMS balance must be verified before opening the election. ${error.message}`,
+          },
+          { status: 503 }
+        );
+      }
+      if (!hasSMSCredits(smsBalance)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'This election cannot go live because the SMS balance is zero. Top up SMS credits to deliver voter codes, then try again.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     election.votingStatus = action;

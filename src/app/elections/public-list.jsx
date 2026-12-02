@@ -33,7 +33,8 @@ export default function PublicElectionList() {
   return (
     <Layout>
       <section className="container mx-auto px-4 py-14 md:py-20">
-        <div className="mb-8">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             Public Elections
           </p>
@@ -43,6 +44,13 @@ export default function PublicElectionList() {
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground md:text-base">
             Select an open election to verify your voter details and access its ballot.
           </p>
+          </div>
+          <Link
+            href="/elections/request"
+            className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-primary hover:bg-muted"
+          >
+            Request an election
+          </Link>
         </div>
 
         {error ? (

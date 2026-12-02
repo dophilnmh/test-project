@@ -104,13 +104,26 @@ export default function ElectionCard({
   }, [election.votingStatus]);
 
   useEffect(() => {
-    if (active && election.votingStatus === 'closed') {
+    if (
+      active &&
+      election.votingStatus === 'closed' &&
+      (!election.packageSnapshot?.packageId ||
+        election.paymentStatus === 'paid' ||
+        isPlatformOwner)
+    ) {
       loadReportVersions();
     } else {
       setReportVersions([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, election.votingStatus, election._id]);
+  }, [
+    active,
+    election.votingStatus,
+    election.paymentStatus,
+    election.packageSnapshot?.packageId,
+    isPlatformOwner,
+    election._id,
+  ]);
 
   const showError = (nextError) => {
     setError(nextError);
@@ -491,11 +504,11 @@ export default function ElectionCard({
 
   const canImportVoters =
     manager &&
-    ['draft', 'rejected'].includes(election.status) &&
+    ['draft', 'rejected', 'approved'].includes(election.status) &&
     election.votingStatus === 'closed' &&
     !election.openedAt;
   const canEditPosts =
-    ['draft', 'rejected'].includes(election.status) &&
+    ['draft', 'rejected', 'approved'].includes(election.status) &&
     !election.openedAt &&
     election.votingStatus === 'closed';
 
@@ -520,7 +533,7 @@ export default function ElectionCard({
           </p>
         </div>
         <span className="rounded-full bg-muted px-3 py-1 text-[11px] font-bold tracking-wide">
-          {statusLabel(election.status)}
+          {statusLabel(election.lifecycleStatus || election.status)}
           {active ? ` · ${String(election.votingStatus || 'closed').toUpperCase()}` : ''}
         </span>
       </div>
@@ -537,6 +550,33 @@ export default function ElectionCard({
           <p>Voters: {(election.voters || []).length}</p>
         </div>
       )}
+
+      {manager &&
+      election.packageSnapshot?.packageId &&
+      ['approved', 'activated', 'completed'].includes(election.status) ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4">
+          <div className="text-sm">
+            <p className="font-semibold">
+              {election.packageSnapshot.name} · {election.packageSnapshot.currency || 'KES'}{' '}
+              {Number(election.packageSnapshot.amount || 0).toLocaleString()}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Hosting payment: {String(election.paymentStatus || 'pending').toUpperCase()}
+              {election.paymentStatus !== 'paid' && election.votingStatus === 'closed'
+                ? ' · final results remain locked'
+                : ''}
+            </p>
+          </div>
+          {election.paymentStatus !== 'paid' ? (
+            <Link
+              href={`/elections/${election._id}/payment`}
+              className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
+            >
+              Pay hosting fee
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
 
       {isPlatformOwner && election.status === 'pending_approval' ? (
         <details className="rounded-lg border border-border px-3 py-2">
@@ -1045,14 +1085,24 @@ export default function ElectionCard({
       {active ? (
         <button
           type="button"
-          disabled={election.votingStatus !== 'closed'}
+          disabled={
+            election.votingStatus !== 'closed' ||
+            (Boolean(election.packageSnapshot?.packageId) &&
+              election.paymentStatus !== 'paid' &&
+              !isPlatformOwner)
+          }
           onClick={() =>
             loadResults().catch((loadError) => showError(loadError.message))
           }
           className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
           {election.votingStatus === 'closed'
-            ? 'View final results'
+            ? election.packageSnapshot?.packageId &&
+              election.paymentStatus !== 'paid'
+              ? isPlatformOwner
+                ? 'View final results (payment pending)'
+                : 'Results locked pending hosting payment'
+              : 'View final results'
             : 'Results locked until close'}
         </button>
       ) : null}
@@ -1091,10 +1141,10 @@ export default function ElectionCard({
 
       {manager && canImportVoters ? (
         <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-          {uploading ? 'Uploading…' : 'Upload voter workbook (.xlsx)'}
+          {uploading ? 'Uploading…' : 'Upload voter workbook (.xlsx or .csv)'}
           <input
             type="file"
-            accept=".xlsx"
+            accept=".xlsx,.csv"
             className="sr-only"
             disabled={uploading}
             onChange={(event) => {

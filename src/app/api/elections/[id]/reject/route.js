@@ -45,7 +45,13 @@ export async function POST(req, { params }) {
     await connect();
     const election = await Election.findOneAndUpdate(
       { _id: id, status: 'pending_approval' },
-      { $set: { status: 'rejected', rejectionReason } },
+      {
+        $set: {
+          status: 'rejected',
+          lifecycleStatus: 'declined',
+          rejectionReason,
+        },
+      },
       { new: true }
     ).lean();
 
@@ -66,10 +72,19 @@ export async function POST(req, { params }) {
       action: 'election_returned_for_changes',
       details: rejectionReason,
     });
+    const notification = await import('@/lib/mailer').then(({ sendMailSafe }) =>
+      sendMailSafe({
+        to: election.electionSuperAdminEmail,
+        subject: `Election request declined: ${election.electionName}`,
+        text: `Your election request for "${election.electionName}" was not approved.\n\nReview note: ${rejectionReason}\n\nYou may contact the System Owner if you have questions.`,
+      })
+    );
 
     return NextResponse.json({
       success: true,
-      message: 'Election returned to its creator with the review reason.',
+      message: notification.ok
+        ? 'Election declined and organizer notified.'
+        : `Election declined. Notification could not be delivered: ${notification.message}`,
       election,
     });
   } catch (error) {

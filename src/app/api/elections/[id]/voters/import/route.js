@@ -10,8 +10,9 @@ import {
   normalizeEmail,
 } from '@/lib/elections';
 import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccounts';
-import { fingerprintElectionSecret } from '@/lib/electionSecurity';
-import { parseVoterWorkbook } from '@/lib/electionWorkbook';
+import { decryptElectionSecret } from '@/lib/electionSecurity';
+import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
+import { sendSmsSafe } from '@/lib/sms';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
 
@@ -38,10 +39,10 @@ export async function POST(req, { params }) {
     if (
       !workbookFile ||
       typeof workbookFile.arrayBuffer !== 'function' ||
-      !String(workbookFile.name || '').toLowerCase().endsWith('.xlsx')
+      !/\.(xlsx|csv)$/i.test(String(workbookFile.name || ''))
     ) {
       return NextResponse.json(
-        { success: false, message: 'Choose an .xlsx voter workbook.' },
+        { success: false, message: 'Choose an .xlsx or .csv voter workbook.' },
         { status: 400 }
       );
     }
@@ -54,9 +55,10 @@ export async function POST(req, { params }) {
 
     let voters;
     try {
-      voters = await parseVoterWorkbook(
-        Buffer.from(await workbookFile.arrayBuffer())
-      );
+      const fileBuffer = Buffer.from(await workbookFile.arrayBuffer());
+      voters = String(workbookFile.name || '').toLowerCase().endsWith('.csv')
+        ? parseVoterCsv(fileBuffer.toString('utf8'))
+        : await parseVoterWorkbook(fileBuffer);
     } catch (error) {
       return NextResponse.json(
         { success: false, message: error.message || 'Invalid voter workbook.' },
@@ -81,14 +83,14 @@ export async function POST(req, { params }) {
       );
     }
     if (
-      !['draft', 'rejected'].includes(election.status) ||
+      !['draft', 'rejected', 'approved'].includes(election.status) ||
       election.votingStatus !== 'closed' ||
       election.openedAt
     ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'The voter register can only be changed before approval.',
+          message: 'The voter register can only be changed before activation.',
         },
         { status: 409 }
       );
@@ -100,6 +102,35 @@ export async function POST(req, { params }) {
           message: 'The voter register is locked after ballots have been cast.',
         },
         { status: 409 }
+      );
+    }
+    if (
+      election.packageSnapshot?.voterLimit > 0 &&
+      voters.length > election.packageSnapshot.voterLimit
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `This package allows at most ${election.packageSnapshot.voterLimit} voters.`,
+        },
+        { status: 400 }
+      );
+    }
+    if (
+      election.packageSnapshot?.packageId &&
+      voters.some(
+        (voter) =>
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(voter.email) ||
+          !isValidVoterPhone(voter.phone)
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Approved public requests require a valid email address and phone number for every voter.',
+        },
+        { status: 400 }
       );
     }
 
@@ -130,6 +161,7 @@ export async function POST(req, { params }) {
       ...new Set(voters.map((voter) => branchNames.get(voter.branch.toLowerCase()))),
     ];
     const importedVoters = [];
+    const newVotingCodes = [];
     for (const row of voters) {
       const voter = {
         ...row,
@@ -137,6 +169,14 @@ export async function POST(req, { params }) {
       };
       const previous = existingVoters.get(voter.membershipId.toLowerCase());
       if (previous?.votingCodeHash) {
+        if (previous.encryptedVotingCode && (voter.phone || previous.phone)) {
+          newVotingCodes.push({
+            name: voter.name,
+            membershipId: voter.membershipId,
+            phone: voter.phone || previous.phone,
+            code: decryptElectionSecret(previous.encryptedVotingCode),
+          });
+        }
         importedVoters.push({
           ...previous,
           ...voter,
@@ -148,6 +188,13 @@ export async function POST(req, { params }) {
         });
       } else {
         const code = await provisionVoterCode(reservedCodes);
+        newVotingCodes.push({
+          name: voter.name,
+          membershipId: voter.membershipId,
+          email: voter.email,
+          phone: voter.phone,
+          code: code.code,
+        });
         importedVoters.push({
           ...voter,
           votingCodeHash: code.hash,
@@ -199,12 +246,36 @@ export async function POST(req, { params }) {
       },
     });
 
+    let smsSent = 0;
+    const smsFailures = [];
+    for (const voter of newVotingCodes) {
+      const delivery = await sendSmsSafe({
+        phone: voter.phone,
+        message: `Hello ${voter.name}, your voting code for ${election.electionName} is ${voter.code}. Keep it private and use it only on the official election voting page.`,
+      });
+      if (delivery.ok) smsSent += 1;
+      else smsFailures.push(voter.membershipId || voter.phone);
+    }
+    if (newVotingCodes.length) {
+      await ElectionAuditLog.create({
+        electionId: election._id,
+        actorId: String(session.user.id || ''),
+        actorEmail: normalizeEmail(session.user.email),
+        actorRole: String(session.user.role || ''),
+        action: 'voter_codes_sms_sent',
+        details: `SMS voting-code delivery succeeded for ${smsSent} of ${newVotingCodes.length} voters.`,
+        metadata: { smsSent, smsFailed: smsFailures.length },
+      });
+    }
+
     return NextResponse.json({
       success: true,
-      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts.`,
+      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts. Voting-code SMS delivered to ${smsSent} of ${newVotingCodes.length} voters${smsFailures.length ? `; ${smsFailures.length} delivery${smsFailures.length === 1 ? '' : 'ies'} failed` : ''}.`,
       voterCount: voters.length,
       branches: importedBranches,
       branchAccountCount: branchAccounts.length,
+      smsSent,
+      smsFailed: smsFailures.length,
     });
   } catch (error) {
     return NextResponse.json(

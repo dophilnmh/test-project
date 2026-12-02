@@ -5,6 +5,7 @@ import TicketOrder from '@/app/models/TicketOrder';
 import MerchOrder from '@/app/models/MerchOrder';
 import VotingTransaction from '@/app/models/VotingTransaction';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
+import ElectionPayment from '@/app/models/ElectionPayment';
 import { POST as processMpesaCallback } from '../../callback/route';
 
 const queryTimes = new Map();
@@ -80,13 +81,28 @@ async function queryMpesaCheckout(checkoutRequestId) {
 async function resolveStatusFromDb(checkoutRequestId) {
   await connect();
 
-  const [ticketOrder, voteTx, competitionVoteTx, merchOrder] =
+  const [ticketOrder, voteTx, competitionVoteTx, merchOrder, electionPayment] =
     await Promise.all([
       TicketOrder.findOne({ checkoutRequestId }).lean(),
       VotingTransaction.findOne({ checkoutRequestId }).lean(),
       CompetitionVoteTransaction.findOne({ checkoutRequestId }).lean(),
       MerchOrder.findOne({ checkoutRequestId }).lean(),
+      ElectionPayment.findOne({ checkoutRequestId }).lean(),
     ]);
+
+  if (electionPayment) {
+    return {
+      paymentType: 'election_hosting',
+      status: String(electionPayment.status || 'pending').toLowerCase(),
+      resultDesc: electionPayment.resultDesc || 'Election hosting payment pending',
+      mpesaReceiptNumber: electionPayment.providerReceipt || '',
+      paidAt: electionPayment.paidAt || null,
+      amount: Number(electionPayment.amount || 0),
+      customerPhone: electionPayment.payerPhone || '',
+      customerEmail: electionPayment.payerEmail || '',
+      createdAt: electionPayment.createdAt || null,
+    };
+  }
 
   if (ticketOrder) {
     return {
@@ -199,6 +215,14 @@ export async function GET(req, context) {
                 ResultDesc:
                   queryResult.ResultDesc ||
                   'Payment confirmed by M-Pesa status query.',
+                CallbackMetadata: {
+                  Item: [
+                    {
+                      Name: 'Amount',
+                      Value: Number(dbStatus?.amount || 0),
+                    },
+                  ],
+                },
               },
             },
           };

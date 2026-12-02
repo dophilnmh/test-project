@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { formatKsh } from '@/lib/currency';
+import SmsBalanceCard from '@/components/admin/SmsBalanceCard';
 
 export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState('approvals');
@@ -849,6 +850,8 @@ export default function AdminDashboardPage() {
           Review organizer submissions before they become visible to the public.
         </p>
       </header>
+
+      <SmsBalanceCard />
 
       <section className="grid gap-4 md:grid-cols-3">
         <article className="rounded-2xl border border-border bg-card/85 p-5">

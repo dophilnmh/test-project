@@ -1,8 +1,13 @@
 // /app/api/payments/mpesa/route.js
 
 import { NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { initCheckoutStatus, setCheckoutStatus } from '@/lib/mpesaStatusStore';
 import connect from '@/app/utils/db';
+import { auth } from '@/app/auth';
+import Election from '@/app/models/Election';
+import ElectionPayment from '@/app/models/ElectionPayment';
+import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import Event from '@/app/models/Event';
 import TicketOrder from '@/app/models/TicketOrder';
 import MerchProduct from '@/app/models/MerchProduct';
@@ -13,6 +18,7 @@ import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction'
 import User from '@/app/models/User';
 import { createTicketCode, createEntryCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
+import { canManageElection } from '@/lib/elections';
 
 function normalizePhone(phone) {
   const trimmed = String(phone || '').replace(/\s+/g, '');
@@ -317,8 +323,83 @@ export async function POST(req) {
 
     let meta = { paymentType, customerEmail: email };
     let amount = 0;
+    let electionPayment = null;
 
-    if (paymentType === 'merchandise' || paymentType === 'merch') {
+    if (paymentType === 'election_hosting') {
+      const session = await auth();
+      const electionId = String(body.electionId || body.eventId || '').trim();
+      const election = await Election.findById(electionId);
+      if (!session?.user) {
+        return NextResponse.json(
+          { success: false, message: 'Sign in to pay for this election.' },
+          { status: 401 }
+        );
+      }
+      if (!election || !canManageElection(session.user, election)) {
+        return NextResponse.json(
+          { success: false, message: 'You cannot pay for this election.' },
+          { status: election ? 403 : 404 }
+        );
+      }
+      if (
+        election.packageSnapshot?.packageId &&
+        !['approved', 'activated', 'completed'].includes(election.status)
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'Hosting payment is available after election approval.' },
+          { status: 409 }
+        );
+      }
+      const payerEmail = String(election.electionSuperAdminEmail || '')
+        .trim()
+        .toLowerCase();
+      if (election.paymentStatus === 'paid') {
+        return NextResponse.json(
+          { success: false, message: 'Election hosting payment is already paid.' },
+          { status: 409 }
+        );
+      }
+      amount = Math.round(Number(election.packageSnapshot?.amount || 0));
+      if (amount < 1) {
+        return NextResponse.json(
+          { success: false, message: 'This election has no valid hosting payment amount.' },
+          { status: 409 }
+        );
+      }
+      const reference = `NIMBLY-EL-${randomUUID()}`;
+      electionPayment = await ElectionPayment.create({
+        electionId: election._id,
+        method: 'mpesa',
+        status: 'pending',
+        amount,
+        currency: election.packageSnapshot?.currency || 'KES',
+        reference,
+        payerEmail,
+        payerPhone: phone,
+      });
+      await Election.updateOne(
+        { _id: election._id, paymentStatus: { $ne: 'paid' } },
+        { $set: { paymentStatus: 'pending' } }
+      );
+      await ElectionAuditLog.create({
+        electionId: election._id,
+        actorId: String(session.user.id || ''),
+        actorEmail: String(session.user.email || ''),
+        actorRole: String(session.user.role || ''),
+        action: 'election_payment_initiated',
+        details: 'M-Pesa election hosting payment was initiated.',
+        metadata: { paymentId: String(electionPayment._id), reference, amount },
+      });
+      meta = {
+        ...meta,
+        paymentType,
+        customerEmail: payerEmail,
+        electionId: String(election._id),
+        paymentId: String(electionPayment._id),
+        reference,
+        payerEmail,
+      };
+    } else if (paymentType === 'merchandise' || paymentType === 'merch') {
       const productId = String(body.productId || '').trim();
       const quantity = Math.max(1, Math.floor(Number(body.quantity || 1)));
       if (!productId) {
@@ -672,6 +753,16 @@ export async function POST(req) {
       };
     }
 
+    if (paymentType === 'election_hosting' && !hasMpesaConfig()) {
+      electionPayment.status = 'failed';
+      electionPayment.resultDesc = 'M-Pesa credentials are not configured.';
+      await electionPayment.save();
+      return NextResponse.json(
+        { success: false, message: electionPayment.resultDesc },
+        { status: 503 }
+      );
+    }
+
     if (!hasMpesaConfig()) {
       const mockCheckoutRequestId = `CHECKOUT-${Date.now()}`;
 
@@ -903,7 +994,9 @@ export async function POST(req) {
     ).toString('base64');
 
     const accountReference = sanitizeMpesaField(
-      paymentType === 'vote'
+      paymentType === 'election_hosting'
+        ? meta.electionId || 'ELECTION'
+        : paymentType === 'vote'
         ? meta.campaignId || 'VOTE'
         : paymentType === 'merchandise'
           ? meta.productId || 'MERCH'
@@ -913,7 +1006,9 @@ export async function POST(req) {
     );
 
     const transactionDesc = sanitizeMpesaField(
-      paymentType === 'vote' || paymentType === 'competition_vote'
+      paymentType === 'election_hosting'
+        ? `Election hosting ${meta.electionId || ''}`
+        : paymentType === 'vote' || paymentType === 'competition_vote'
         ? `Vote ${meta.campaignTitle || meta.eventTitle || 'Competition'}`
         : paymentType === 'merchandise'
           ? `Merch ${meta.productName || 'Order'}`
@@ -949,6 +1044,11 @@ export async function POST(req) {
       });
     } catch (error) {
       await restoreReservation();
+      if (electionPayment) {
+        electionPayment.status = 'failed';
+        electionPayment.resultDesc = error.message || 'M-Pesa connection failed.';
+        await electionPayment.save();
+      }
       return NextResponse.json(
         {
           success: false,
@@ -962,6 +1062,14 @@ export async function POST(req) {
 
     if (!response.ok || data?.errorCode) {
       await restoreReservation();
+      if (electionPayment) {
+        electionPayment.status = 'failed';
+        electionPayment.resultDesc =
+          data?.errorMessage ||
+          data?.ResponseDescription ||
+          'M-Pesa STK request failed.';
+        await electionPayment.save();
+      }
       const safeDebug = {
         mode,
         paymentType,
@@ -1002,6 +1110,12 @@ export async function POST(req) {
 
     if (!checkoutRequestId || !merchantRequestId) {
       await restoreReservation();
+      if (electionPayment) {
+        electionPayment.status = 'failed';
+        electionPayment.resultDesc =
+          'M-Pesa response did not include a checkout request id.';
+        await electionPayment.save();
+      }
       return NextResponse.json(
         {
           success: false,
@@ -1010,6 +1124,14 @@ export async function POST(req) {
         },
         { status: 502 }
       );
+    }
+
+    if (electionPayment) {
+      electionPayment.checkoutRequestId = checkoutRequestId;
+      electionPayment.merchantRequestId = merchantRequestId;
+      electionPayment.resultDesc =
+        data?.ResponseDescription || 'Waiting for M-Pesa confirmation.';
+      await electionPayment.save();
     }
 
     initCheckoutStatus(checkoutRequestId, {

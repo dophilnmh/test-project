@@ -1,0 +1,67 @@
+import mongoose from 'mongoose';
+import { NextResponse } from 'next/server';
+import { auth } from '@/app/auth';
+import connect from '@/app/utils/db';
+import Election from '@/app/models/Election';
+import ElectionPayment from '@/app/models/ElectionPayment';
+import { canManageElection } from '@/lib/elections';
+
+export async function GET(_, { params }) {
+  try {
+    const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
+      );
+    }
+    const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid election ID.' },
+        { status: 400 }
+      );
+    }
+    await connect();
+    const election = await Election.findById(id)
+      .select(
+        'electionName cooperativeName electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus'
+      )
+      .lean();
+    if (!election) {
+      return NextResponse.json(
+        { success: false, message: 'Election not found.' },
+        { status: 404 }
+      );
+    }
+    if (!canManageElection(session.user, election)) {
+      return NextResponse.json(
+        { success: false, message: 'You cannot manage this election payment.' },
+        { status: 403 }
+      );
+    }
+    if (
+      election.packageSnapshot?.packageId &&
+      !['approved', 'activated', 'completed'].includes(election.status)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Payment details are available after election approval.' },
+        { status: 409 }
+      );
+    }
+    const payments = await ElectionPayment.find({ electionId: election._id })
+      .select('method status amount currency reference checkoutRequestId resultDesc createdAt paidAt')
+      .sort({ createdAt: -1 })
+      .lean();
+    return NextResponse.json({
+      success: true,
+      election,
+      payments,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, message: error.message || 'Unable to load payment details.' },
+      { status: 500 }
+    );
+  }
+}

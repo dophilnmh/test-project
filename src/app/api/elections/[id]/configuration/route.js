@@ -93,7 +93,7 @@ export async function PATCH(req, { params }) {
       );
     }
     if (
-      !['draft', 'rejected'].includes(election.status) ||
+      !['draft', 'rejected', 'approved'].includes(election.status) ||
       election.votingStatus !== 'closed' ||
       election.openedAt ||
       (await ElectionVote.exists({ electionId: election._id }))
@@ -106,8 +106,60 @@ export async function PATCH(req, { params }) {
         { status: 409 }
       );
     }
+    const candidateCount = normalized.posts.reduce(
+      (count, post) => count + post.candidates.length,
+      0
+    );
+    if (
+      election.packageSnapshot?.candidateLimit > 0 &&
+      candidateCount > election.packageSnapshot.candidateLimit
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `This package allows at most ${election.packageSnapshot.candidateLimit} candidates.`,
+        },
+        { status: 400 }
+      );
+    }
 
-    election.posts = normalized.posts;
+    const updatedPosts = normalized.posts.map((post) => {
+      const currentPost = election.posts.find(
+        (item) => item.name.trim().toLowerCase() === post.name.toLowerCase()
+      );
+      const currentCandidates = new Map(
+        (currentPost?.candidates || []).map((candidate) => [
+          candidate.name.trim().toLowerCase(),
+          candidate,
+        ])
+      );
+      return {
+        ...(currentPost ? { _id: currentPost._id } : {}),
+        name: post.name,
+        candidates: post.candidates.map((candidate) => {
+          const currentCandidate = currentCandidates.get(
+            candidate.name.trim().toLowerCase()
+          );
+          return currentCandidate ? currentCandidate.toObject() : candidate;
+        }),
+      };
+    });
+    const updatedPostIds = new Set(updatedPosts.map((post) => String(post._id)));
+    if (
+      election.candidateApplications.some(
+        (application) => !updatedPostIds.has(String(application.postId))
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Keep or resolve every post with a candidate application before changing the post list.',
+        },
+        { status: 409 }
+      );
+    }
+    election.posts = updatedPosts;
     await election.save();
     await ElectionAuditLog.create({
       electionId: election._id,

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import User from '@/app/models/User';
+import SystemSettings from '@/app/models/SystemSettings';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
 
@@ -31,6 +32,10 @@ export async function GET() {
       );
     }
 
+    const systemSettings = await SystemSettings.findOne({
+      key: 'global',
+    }).lean();
+
     return NextResponse.json({
       success: true,
       profile: {
@@ -44,6 +49,8 @@ export async function GET() {
           user.merchandiseCommissionPercent ?? 15
         ),
         votingCommissionPercent: Number(user.votingCommissionPercent ?? 20),
+        smsTopUpPaybill: systemSettings?.smsTopUpPaybill || '4093753',
+        smsTopUpAccount: systemSettings?.smsTopUpAccount || 'Emmat',
       },
     });
   } catch (error) {
@@ -78,6 +85,30 @@ export async function PUT(req) {
     );
 
     await connect();
+    const existingSystemSettings = await SystemSettings.findOne({
+      key: 'global',
+    }).lean();
+    const smsTopUpPaybill =
+      body?.smsTopUpPaybill === undefined
+        ? existingSystemSettings?.smsTopUpPaybill || '4093753'
+        : String(body.smsTopUpPaybill).trim();
+    const smsTopUpAccount =
+      body?.smsTopUpAccount === undefined
+        ? existingSystemSettings?.smsTopUpAccount || 'Emmat'
+        : String(body.smsTopUpAccount).trim();
+
+    if (!/^\d{4,20}$/.test(smsTopUpPaybill)) {
+      return NextResponse.json(
+        { success: false, message: 'Enter a valid SMS top-up paybill number.' },
+        { status: 400 }
+      );
+    }
+    if (!smsTopUpAccount || smsTopUpAccount.length > 100) {
+      return NextResponse.json(
+        { success: false, message: 'Enter a valid SMS top-up account name.' },
+        { status: 400 }
+      );
+    }
 
     const user = await User.findOneAndUpdate(
       { email: String(session.user.email).toLowerCase() },
@@ -99,6 +130,17 @@ export async function PUT(req) {
         { status: 404 }
       );
     }
+
+    const systemSettings = await SystemSettings.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $set: {
+          smsTopUpPaybill,
+          smsTopUpAccount,
+        },
+      },
+      { new: true, upsert: true, setDefaultsOnInsert: true }
+    ).lean();
 
     const mailResult = await sendMailSafe({
       to: user.email,
@@ -132,6 +174,8 @@ export async function PUT(req) {
           user.merchandiseCommissionPercent ?? 15
         ),
         votingCommissionPercent: Number(user.votingCommissionPercent ?? 20),
+        smsTopUpPaybill: systemSettings.smsTopUpPaybill,
+        smsTopUpAccount: systemSettings.smsTopUpAccount,
       },
     });
   } catch (error) {

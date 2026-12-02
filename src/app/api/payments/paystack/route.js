@@ -7,7 +7,11 @@ import TicketOrder from '@/app/models/TicketOrder';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
 import MerchProduct from '@/app/models/MerchProduct';
 import MerchOrder from '@/app/models/MerchOrder';
+import Election from '@/app/models/Election';
+import ElectionPayment from '@/app/models/ElectionPayment';
+import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import User from '@/app/models/User';
+import { canManageElection } from '@/lib/elections';
 import { createEntryCode, createTicketCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
 
@@ -63,6 +67,132 @@ export async function POST(request) {
     }
 
     await connect();
+
+    if (paymentType === 'election_hosting') {
+      const session = await auth();
+      const election = await Election.findById(eventId);
+      if (!session?.user) {
+        return NextResponse.json(
+          { success: false, message: 'Sign in to pay for this election.' },
+          { status: 401 }
+        );
+      }
+      if (!election || !canManageElection(session.user, election)) {
+        return NextResponse.json(
+          { success: false, message: 'You cannot pay for this election.' },
+          { status: election ? 403 : 404 }
+        );
+      }
+      if (
+        election.packageSnapshot?.packageId &&
+        !['approved', 'activated', 'completed'].includes(election.status)
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'Hosting payment is available after election approval.' },
+          { status: 409 }
+        );
+      }
+      const payerEmail = String(election.electionSuperAdminEmail || '')
+        .trim()
+        .toLowerCase();
+      if (!isValidEmail(payerEmail)) {
+        return NextResponse.json(
+          { success: false, message: 'The assigned organizer email is invalid.' },
+          { status: 409 }
+        );
+      }
+      if (election.paymentStatus === 'paid') {
+        return NextResponse.json(
+          { success: false, message: 'Election hosting payment is already paid.' },
+          { status: 409 }
+        );
+      }
+      const amount = Math.round(Number(election.packageSnapshot?.amount || 0));
+      if (amount < 1) {
+        return NextResponse.json(
+          { success: false, message: 'This election has no valid hosting payment amount.' },
+          { status: 409 }
+        );
+      }
+      const reference = `NIMBLY-EL-${randomUUID()}`;
+      const payment = await ElectionPayment.create({
+        electionId: election._id,
+        method: 'paystack',
+        status: 'pending',
+        amount,
+        currency: election.packageSnapshot?.currency || 'KES',
+        reference,
+        payerEmail,
+        payerPhone: phone,
+      });
+      await Election.updateOne(
+        { _id: election._id, paymentStatus: { $ne: 'paid' } },
+        { $set: { paymentStatus: 'pending' } }
+      );
+      await ElectionAuditLog.create({
+        electionId: election._id,
+        actorId: String(session.user.id || ''),
+        actorEmail: String(session.user.email || ''),
+        actorRole: String(session.user.role || ''),
+        action: 'election_payment_initiated',
+        details: 'Paystack election hosting payment was initiated.',
+        metadata: { paymentId: String(payment._id), reference, amount },
+      });
+
+      const callbackUrl = new URL(
+        '/api/payments/paystack/callback',
+        request.url
+      );
+      callbackUrl.searchParams.set(
+        'returnTo',
+        `/elections/${election._id}/payment`
+      );
+      const gatewayResponse = await fetch(
+        'https://api.paystack.co/transaction/initialize',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            email: payerEmail,
+            amount: amount * 100,
+            currency: payment.currency,
+            channels: ['card'],
+            reference,
+            callback_url: callbackUrl.toString(),
+            metadata: {
+              paymentType: 'election_hosting',
+              electionId: String(election._id),
+              paymentId: String(payment._id),
+            },
+          }),
+        }
+      );
+      const gatewayData = await gatewayResponse.json();
+      if (
+        !gatewayResponse.ok ||
+        !gatewayData?.status ||
+        !gatewayData?.data?.authorization_url
+      ) {
+        payment.status = 'failed';
+        payment.resultDesc =
+          gatewayData?.message || 'Paystack initialization failed.';
+        await payment.save();
+        return NextResponse.json(
+          { success: false, message: payment.resultDesc },
+          { status: 502 }
+        );
+      }
+      payment.merchantRequestId = gatewayData.data.access_code || '';
+      await payment.save();
+      return NextResponse.json({
+        success: true,
+        authorizationUrl: gatewayData.data.authorization_url,
+        reference,
+      });
+    }
 
     if (paymentType === 'competition_vote') {
       const contestantKey = String(

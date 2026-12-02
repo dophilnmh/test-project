@@ -1,0 +1,312 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+
+const EMPTY_PACKAGE = {
+  name: '',
+  category: 'general',
+  candidateLimit: 20,
+  voterLimit: 1000,
+  basePrice: 0,
+  candidateUnitPrice: 0,
+  voterUnitPrice: 0,
+  currency: 'KES',
+  isActive: true,
+};
+
+function money(amount, currency = 'KES') {
+  return new Intl.NumberFormat('en-KE', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(Number(amount || 0));
+}
+
+async function readJson(response) {
+  const data = await response.json();
+  if (!response.ok || !data?.success) {
+    throw new Error(data?.message || 'Unable to complete this request.');
+  }
+  return data;
+}
+
+export default function ElectionAdminPage() {
+  const [packages, setPackages] = useState([]);
+  const [elections, setElections] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [form, setForm] = useState(EMPTY_PACKAGE);
+  const [editingId, setEditingId] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const loadData = useCallback(async () => {
+    setError('');
+    try {
+      const [packageData, electionData] = await Promise.all([
+        readJson(await fetch('/api/election-packages', { cache: 'no-store' })),
+        readJson(await fetch('/api/elections/requests', { cache: 'no-store' })),
+      ]);
+      setPackages(packageData.packages || []);
+      setElections(electionData.elections || []);
+      setPayments(electionData.payments || []);
+    } catch (loadError) {
+      setError(loadError.message || 'Unable to load election administration.');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  function setField(key, value) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function editPackage(item) {
+    setEditingId(item._id);
+    setForm({
+      name: item.name || '',
+      category: item.category || 'general',
+      candidateLimit: item.candidateLimit || 1,
+      voterLimit: item.voterLimit || 1,
+      basePrice: item.basePrice || 0,
+      candidateUnitPrice: item.candidateUnitPrice || 0,
+      voterUnitPrice: item.voterUnitPrice || 0,
+      currency: item.currency || 'KES',
+      isActive: Boolean(item.isActive),
+    });
+  }
+
+  async function savePackage(event) {
+    event.preventDefault();
+    setBusy('package');
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(
+        await fetch('/api/election-packages', {
+          method: editingId ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...form,
+            packageId: editingId || undefined,
+            candidateLimit: Number(form.candidateLimit),
+            voterLimit: Number(form.voterLimit),
+            basePrice: Number(form.basePrice),
+            candidateUnitPrice: Number(form.candidateUnitPrice),
+            voterUnitPrice: Number(form.voterUnitPrice),
+          }),
+        })
+      );
+      setNotice(editingId ? 'Package updated.' : 'Package created.');
+      setForm(EMPTY_PACKAGE);
+      setEditingId('');
+      await loadData();
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save package.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function reviewElection(election, action) {
+    let rejectionReason = '';
+    if (action === 'reject') {
+      rejectionReason = window.prompt('Enter the decline reason for the organizer:') || '';
+      if (!rejectionReason.trim()) return;
+    } else if (!window.confirm(`Approve "${election.electionName}" and provision organizer access?`)) {
+      return;
+    }
+    setBusy(String(election._id));
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(
+        await fetch(`/api/elections/${election._id}/${action === 'approve' ? 'approve' : 'reject'}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rejectionReason }),
+        })
+      );
+      setNotice(data.message || `Election ${action}d.`);
+      await loadData();
+    } catch (reviewError) {
+      setError(reviewError.message || `Unable to ${action} election.`);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function confirmPayment(payment) {
+    const verificationNote =
+      window.prompt('Enter the receipt/reference and how this payment was verified:') || '';
+    if (verificationNote.trim().length < 5) return;
+    setBusy(String(payment._id));
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(
+        await fetch('/api/election-payments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paymentId: payment._id, verificationNote }),
+        })
+      );
+      setNotice(data.message || 'Payment confirmed.');
+      await loadData();
+    } catch (confirmError) {
+      setError(confirmError.message || 'Unable to confirm payment.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const pending = elections.filter(
+    (election) => election.status === 'pending_approval'
+  );
+
+  return (
+    <>
+      <main className="min-h-screen bg-background px-4 pb-12 pt-28 text-foreground sm:px-6">
+        <div className="mx-auto max-w-6xl space-y-7">
+          <header className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+                System Owner
+              </p>
+              <h1 className="mt-2 text-3xl font-bold">Election hosting</h1>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Manage package terms, review election requests, and verify hosting payments.
+              </p>
+            </div>
+            <Link href="/elections" className="text-sm text-primary underline">
+              Election workspace
+            </Link>
+          </header>
+
+          {error ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
+          {notice ? <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">{notice}</p> : null}
+
+          <section className="grid gap-6 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)]">
+            <form onSubmit={savePackage} className="space-y-4 rounded-2xl border border-border bg-card p-5">
+              <h2 className="text-xl font-semibold">{editingId ? 'Edit package' : 'Create package'}</h2>
+              <label className="block text-sm">Package name
+                <input required value={form.name} onChange={(event) => setField('name', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
+              </label>
+              <label className="block text-sm">Election category
+                <input required value={form.category} onChange={(event) => setField('category', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" placeholder="general or all" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  ['candidateLimit', 'Candidate limit'],
+                  ['voterLimit', 'Voter limit'],
+                  ['basePrice', 'Base price (KES)'],
+                  ['candidateUnitPrice', 'Price per candidate'],
+                  ['voterUnitPrice', 'Price per voter'],
+                ].map(([key, label]) => (
+                  <label key={key} className="text-sm">{label}
+                    <input type="number" min="0" required value={form[key]} onChange={(event) => setField(key, event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
+                  </label>
+                ))}
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.isActive} onChange={(event) => setField('isActive', event.target.checked)} />
+                Available for new requests
+              </label>
+              <div className="flex gap-2">
+                <button disabled={busy === 'package'} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+                  {busy === 'package' ? 'Saving…' : editingId ? 'Save package' : 'Create package'}
+                </button>
+                {editingId ? <button type="button" onClick={() => { setEditingId(''); setForm(EMPTY_PACKAGE); }} className="rounded-lg border border-border px-4 py-2 text-sm">Cancel</button> : null}
+              </div>
+            </form>
+
+            <div className="space-y-3">
+              <h2 className="text-xl font-semibold">Hosting packages</h2>
+              {packages.length ? packages.map((item) => (
+                <article key={item._id} className="rounded-xl border border-border bg-card p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">{item.name} · {item.category}</h3>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Up to {item.candidateLimit} candidates / {item.voterLimit.toLocaleString()} voters · Base {money(item.basePrice)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {money(item.candidateUnitPrice)} / candidate · {money(item.voterUnitPrice)} / voter · {item.isActive ? 'Active' : 'Inactive'}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => editPackage(item)} className="rounded-lg border border-border px-3 py-1.5 text-sm">Edit</button>
+                  </div>
+                </article>
+              )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No packages configured yet.</p>}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold">Pending election requests ({pending.length})</h2>
+            {pending.length ? pending.map((election) => (
+              <article key={election._id} className="rounded-2xl border border-border bg-card p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg font-semibold">{election.electionName}</h3>
+                    <p className="text-sm text-muted-foreground">{election.cooperativeName} · {election.electionCategory} · {new Date(election.electionDate).toLocaleDateString()}</p>
+                    <p className="mt-2 text-sm">Organizer: {election.organizerName} · {election.electionSuperAdminEmail} · {election.organizerPhone}</p>
+                    <p className="text-sm">Organization: {election.organizerOrganization || election.cooperativeName}</p>
+                    <p className="text-sm">Package: {election.packageSnapshot?.name} · {money(election.packageSnapshot?.amount, election.packageSnapshot?.currency)}</p>
+                    <p className="text-xs text-muted-foreground">Expected: {election.expectedCandidateCount} candidates / {election.expectedVoterCount.toLocaleString()} voters</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Branches: {(election.branches || []).join(', ')}</p>
+                    <p className="text-xs text-muted-foreground">Posts: {(election.postNames || []).join(', ')}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={busy === election._id} onClick={() => reviewElection(election, 'approve')} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">Approve</button>
+                    <button type="button" disabled={busy === election._id} onClick={() => reviewElection(election, 'reject')} className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60">Decline</button>
+                  </div>
+                </div>
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No pending requests.</p>}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold">Election registry</h2>
+            {elections.length ? elections.map((election) => (
+              <article key={election._id} className="rounded-xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold">{election.electionName}</h3>
+                    <p className="text-sm text-muted-foreground">{election.organizerName || election.electionSuperAdminEmail} · {election.packageSnapshot?.name || 'Legacy election'}</p>
+                  </div>
+                  <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{String(election.lifecycleStatus || election.status).replaceAll('_', ' ').toUpperCase()}</span>
+                </div>
+                <div className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
+                  <p>Approval: {String(election.status).replaceAll('_', ' ').toUpperCase()}</p>
+                  <p>Payment: {String(election.paymentStatus || 'not_required').toUpperCase()}</p>
+                  <p>Hosting amount: {money(election.packageSnapshot?.amount, election.packageSnapshot?.currency)}</p>
+                  <p>Activation: {election.activatedAt ? new Date(election.activatedAt).toLocaleString() : 'Not activated'}</p>
+                  <p>Voters: {election.voterCount} / {election.expectedVoterCount}</p>
+                  <p>Candidates: {election.candidateCount} / {election.expectedCandidateCount}</p>
+                  <p>Results: {election.votingStatus === 'closed' && election.paymentStatus === 'paid' ? 'Released' : election.votingStatus === 'closed' ? 'Locked pending payment' : 'Not completed'}</p>
+                </div>
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No elections have been requested.</p>}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold">Hosting payment records</h2>
+            {payments.length ? payments.map((payment) => (
+              <article key={payment._id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="min-w-0">
+                  <p className="font-semibold">{elections.find((item) => String(item._id) === String(payment.electionId))?.electionName || 'Election'} · {money(payment.amount, payment.currency)}</p>
+                  <p className="text-sm text-muted-foreground">{payment.method.toUpperCase()} · {payment.status.toUpperCase()} · {payment.reference}</p>
+                  {payment.resultDesc ? <p className="text-xs text-muted-foreground">{payment.resultDesc}</p> : null}
+                </div>
+                {payment.status !== 'paid' ? <button type="button" disabled={busy === payment._id} onClick={() => confirmPayment(payment)} className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-60">Verify &amp; mark paid</button> : <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Confirmed</span>}
+              </article>
+            )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No hosting payments recorded.</p>}
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

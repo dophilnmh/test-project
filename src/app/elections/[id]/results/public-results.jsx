@@ -40,7 +40,9 @@ export default function PublicElectionResults({ electionId }) {
           setError(
             loadError.message === 'Public results unlock after the election closes.'
               ? 'Official results will be available after the election is closed.'
-              : loadError.message || 'Unable to load public results.'
+              : loadError.message?.toLowerCase().includes('locked')
+                ? 'Results are locked until the election hosting payment is confirmed.'
+                : loadError.message || 'Unable to load public results.'
           );
         }
       } finally {

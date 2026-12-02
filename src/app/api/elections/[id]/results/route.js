@@ -4,7 +4,7 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionVote from '@/app/models/ElectionVote';
-import { canViewElection } from '@/lib/elections';
+import { canViewElection, isPlatformOwner } from '@/lib/elections';
 import { calculateElectionResults } from '@/lib/electionResults';
 
 export async function GET(_, { params }) {
@@ -21,7 +21,7 @@ export async function GET(_, { params }) {
     await connect();
     const election = await Election.findById(id)
       .select(
-        'electionName cooperativeName electionDate status votingStatus electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
+        'electionName cooperativeName electionDate status votingStatus paymentStatus packageSnapshot electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
       )
       .lean();
     if (!election) {
@@ -42,6 +42,20 @@ export async function GET(_, { params }) {
     ) {
       return NextResponse.json(
         { success: false, message: 'Public results unlock after the election closes.' },
+        { status: 423 }
+      );
+    }
+    if (
+      election.packageSnapshot?.packageId &&
+      election.paymentStatus !== 'paid' &&
+      !isPlatformOwner(session?.user)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          locked: true,
+          message: 'Results are locked until the election hosting payment is confirmed.',
+        },
         { status: 423 }
       );
     }

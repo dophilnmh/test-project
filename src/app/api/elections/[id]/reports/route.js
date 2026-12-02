@@ -9,14 +9,18 @@ import Election from '@/app/models/Election';
 import ElectionVote from '@/app/models/ElectionVote';
 import ElectionReport from '@/app/models/ElectionReport';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { canManageElection, normalizeEmail } from '@/lib/elections';
+import {
+  canManageElection,
+  isPlatformOwner,
+  normalizeEmail,
+} from '@/lib/elections';
 import { calculateElectionResults } from '@/lib/electionResults';
 import { safeFileName } from '@/lib/electionWorkbookExports';
 
 async function loadClosedElection(id) {
   const election = await Election.findById(id)
     .select(
-      'electionName cooperativeName electionDate status votingStatus electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
+      'electionName cooperativeName electionDate status votingStatus paymentStatus packageSnapshot electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
     )
     .lean();
   if (
@@ -188,6 +192,21 @@ export async function GET(req, { params }) {
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Public reports unlock after the election closes.' },
+        { status: 423 }
+      );
+    }
+    const session = await auth();
+    if (
+      election.packageSnapshot?.packageId &&
+      election.paymentStatus !== 'paid' &&
+      !isPlatformOwner(session?.user)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          locked: true,
+          message: 'Official results and reports are locked until hosting payment is confirmed.',
+        },
         { status: 423 }
       );
     }

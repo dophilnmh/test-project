@@ -109,7 +109,7 @@ export async function POST(req, { params }) {
       );
     }
     if (
-      !['draft', 'rejected'].includes(election.status) ||
+      !['draft', 'rejected', 'approved'].includes(election.status) ||
       election.votingStatus !== 'closed' ||
       election.openedAt ||
       (await ElectionVote.exists({ electionId: election._id }))
@@ -169,6 +169,18 @@ export async function POST(req, { params }) {
       if (voterIndex >= 0) {
         return NextResponse.json(
           { success: false, message: 'A voter already exists with this Member No.' },
+          { status: 409 }
+        );
+      }
+      if (
+        election.packageSnapshot?.voterLimit > 0 &&
+        election.voters.length >= election.packageSnapshot.voterLimit
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `This package allows at most ${election.packageSnapshot.voterLimit} voters.`,
+          },
           { status: 409 }
         );
       }

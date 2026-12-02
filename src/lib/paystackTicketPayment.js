@@ -4,9 +4,11 @@ import TicketOrder from '@/app/models/TicketOrder';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
 import MerchOrder from '@/app/models/MerchOrder';
 import MerchProduct from '@/app/models/MerchProduct';
+import ElectionPayment from '@/app/models/ElectionPayment';
 import Organizer from '@/app/models/Organizer';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
+import { finalizeElectionPaystackPayment } from '@/lib/electionPayment';
 import {
   buildTicketPdfBuffer,
   buildTicketQrPayload,
@@ -31,6 +33,31 @@ export async function finalizePaystackTicket(reference) {
   }
 
   await connect();
+  const electionPayment = await ElectionPayment.findOne({
+    reference,
+    method: 'paystack',
+  });
+  if (electionPayment) {
+    if (electionPayment.status === 'paid') {
+      return {
+        success: true,
+        paid: true,
+        paymentType: 'election_hosting',
+        order: electionPayment,
+      };
+    }
+    const confirmedPayment = await finalizeElectionPaystackPayment(reference);
+    return {
+      success: Boolean(confirmedPayment),
+      paid: confirmedPayment?.status === 'paid',
+      paymentType: 'election_hosting',
+      order: confirmedPayment || electionPayment,
+      message:
+        confirmedPayment?.status === 'paid'
+          ? 'Election payment verified.'
+          : confirmedPayment?.resultDesc || 'Election payment is pending.',
+    };
+  }
   const order = await TicketOrder.findOne({ checkoutRequestId: reference });
   if (!order) {
     const voteTransaction = await CompetitionVoteTransaction.findOne({

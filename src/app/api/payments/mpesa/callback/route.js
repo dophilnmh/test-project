@@ -9,11 +9,13 @@ import MerchProduct from '@/app/models/MerchProduct';
 import Event from '@/app/models/Event';
 import VotingTransaction from '@/app/models/VotingTransaction';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
+import ElectionPayment from '@/app/models/ElectionPayment';
 import VotingCampaign from '@/app/models/VotingCampaign';
 import Organizer from '@/app/models/Organizer';
 import User from '@/app/models/User';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
+import { confirmElectionPayment } from '@/lib/electionPayment';
 import {
   buildTicketPdfBuffer,
   buildTicketQrPayload,
@@ -148,6 +150,11 @@ async function assignTicketIdentity(order) {
 async function resolvePaymentFromCheckout(checkoutRequestId, hintedType) {
   const hint = String(hintedType || '').toLowerCase();
 
+  if (hint === 'election_hosting') {
+    const payment = await ElectionPayment.findOne({ checkoutRequestId });
+    if (payment) return { paymentType: 'election_hosting', electionPayment: payment };
+  }
+
   if (hint === 'vote') {
     const transaction = await VotingTransaction.findOne({ checkoutRequestId });
     if (transaction) return { paymentType: 'vote', transaction };
@@ -170,13 +177,17 @@ async function resolvePaymentFromCheckout(checkoutRequestId, hintedType) {
     if (order) return { paymentType: 'merchandise', merchOrder: order };
   }
 
-  const [voteTx, competitionVoteTx, ticketOrder, merchOrder] = await Promise.all([
+  const [voteTx, competitionVoteTx, ticketOrder, merchOrder, electionPayment] = await Promise.all([
     VotingTransaction.findOne({ checkoutRequestId }),
     CompetitionVoteTransaction.findOne({ checkoutRequestId }),
     TicketOrder.findOne({ checkoutRequestId }),
     MerchOrder.findOne({ checkoutRequestId }),
+    ElectionPayment.findOne({ checkoutRequestId }),
   ]);
 
+  if (electionPayment) {
+    return { paymentType: 'election_hosting', electionPayment };
+  }
   if (voteTx) return { paymentType: 'vote', transaction: voteTx };
   if (competitionVoteTx)
     return { paymentType: 'competition_vote', transaction: competitionVoteTx };
@@ -218,6 +229,7 @@ export async function POST(req) {
       );
       const paymentType = resolvedPayment.paymentType;
       const paid = resultCode === 0;
+      let verifiedPaid = paid;
 
       console.log('📊 Payment resolution:', {
         paymentType,
@@ -226,7 +238,40 @@ export async function POST(req) {
         hasOrder: !!resolvedPayment.order,
       });
 
-      if (paymentType === 'vote') {
+      if (paymentType === 'election_hosting') {
+        const payment =
+          resolvedPayment.electionPayment ||
+          (await ElectionPayment.findOne({ checkoutRequestId }));
+        const paidAmount = Number(findItemValue('Amount'));
+        if (payment) {
+          if (paid && paidAmount === Number(payment.amount)) {
+            await confirmElectionPayment(payment, {
+              actorRole: 'mpesa',
+              metadata: {
+                provider: 'mpesa',
+                checkoutRequestId,
+                merchantRequestId: String(callback?.MerchantRequestID || ''),
+                receipt: String(findItemValue('MpesaReceiptNumber') || ''),
+                amount: paidAmount,
+                phoneNumber: String(findItemValue('PhoneNumber') || ''),
+              },
+            });
+          } else {
+            verifiedPaid = false;
+            payment.status = 'failed';
+            payment.resultDesc =
+              paid && paidAmount !== Number(payment.amount)
+                ? 'M-Pesa callback amount did not match the election charge.'
+                : resultDesc;
+            payment.providerReceipt = String(
+              findItemValue('MpesaReceiptNumber') || ''
+            );
+            await payment.save();
+          }
+        } else {
+          verifiedPaid = false;
+        }
+      } else if (paymentType === 'vote') {
         const transaction =
           resolvedPayment.transaction ||
           (await VotingTransaction.findOne({
@@ -649,9 +694,12 @@ export async function POST(req) {
       }
 
       setCheckoutStatus(checkoutRequestId, {
-        status: paid ? 'paid' : 'failed',
+        status: verifiedPaid ? 'paid' : 'failed',
         resultCode,
-        resultDesc,
+        resultDesc:
+          paymentType === 'election_hosting' && paid && !verifiedPaid
+            ? 'M-Pesa callback did not match the stored election charge.'
+            : resultDesc,
         mpesaReceiptNumber: findItemValue('MpesaReceiptNumber'),
         transactionDate: findItemValue('TransactionDate'),
         paidAmount: findItemValue('Amount'),

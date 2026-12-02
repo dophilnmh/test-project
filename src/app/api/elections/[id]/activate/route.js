@@ -5,6 +5,7 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import { getSMSBalance, hasSMSCredits } from '@/lib/smsBalance';
 import {
   duplicatePostsMessage,
   findDuplicatePostNames,
@@ -49,7 +50,9 @@ export async function POST(req, { params }) {
       .digest('hex');
 
     await connect();
-    const assignedElection = await Election.findById(id).lean();
+    const assignedElection = await Election.findById(id)
+      .select('+voters.votingCodeHash')
+      .lean();
     if (
       !assignedElection ||
       !isElectionSuperAdmin(session.user, assignedElection)
@@ -69,11 +72,58 @@ export async function POST(req, { params }) {
         { status: 409 }
       );
     }
+    if (
+      assignedElection.packageSnapshot?.packageId &&
+      (
+        !assignedElection.posts.length ||
+        assignedElection.posts.some(
+          (post) => !Array.isArray(post.candidates) || post.candidates.length < 2
+        ) ||
+        !assignedElection.voters?.length ||
+        assignedElection.voters.some(
+          (voter) =>
+            !voter.votingCodeHash || !voter.email || !voter.phone
+        )
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Add at least two candidates to every post and import a complete voter register before activation.',
+        },
+        { status: 409 }
+      );
+    }
+    let smsBalance;
+    try {
+      smsBalance = await getSMSBalance();
+    } catch (error) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `SMS balance must be verified before activation. ${error.message}`,
+        },
+        { status: 503 }
+      );
+    }
+    if (!hasSMSCredits(smsBalance)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'This election cannot be activated because the SMS balance is zero. Top up SMS credits to deliver voter codes, then try again.',
+        },
+        { status: 409 }
+      );
+    }
+
     activatedAt = new Date();
     const election = await Election.findOneAndUpdate(
       {
         _id: id,
         status: 'approved',
+        activationCodeExpiresAt: { $gt: new Date() },
         $or: [
           { electionSuperAdminId: session.user.id },
           {
@@ -84,8 +134,16 @@ export async function POST(req, { params }) {
         activationCodeHash,
       },
       {
-        $set: { status: 'activated', activatedAt },
-        $unset: { activationCodeHash: '' },
+        $set: {
+          status: 'activated',
+          lifecycleStatus: 'active',
+          activatedAt,
+          activationCodeUsedAt: activatedAt,
+        },
+        $unset: {
+          activationCodeHash: '',
+          activationCodeExpiresAt: '',
+        },
       },
       { new: true }
     ).lean();
@@ -95,7 +153,7 @@ export async function POST(req, { params }) {
         {
           success: false,
           message:
-            'The code is invalid, already used, or does not belong to an election assigned to your account.',
+            'The code is invalid, expired, already used, or does not belong to an election assigned to your account.',
         },
         { status: 400 }
       );
