@@ -4,7 +4,7 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionPayment from '@/app/models/ElectionPayment';
-import { canManageElection } from '@/lib/elections';
+import { isElectionSuperAdmin } from '@/lib/elections';
 
 export async function GET(_, { params }) {
   try {
@@ -34,7 +34,7 @@ export async function GET(_, { params }) {
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    if (!isElectionSuperAdmin(session.user, election)) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage this election payment.' },
         { status: 403 }

@@ -28,7 +28,7 @@ export async function POST(req) {
       ...(email ? { createdByEmail: email } : {}),
     })
       .select(
-        'electionName electionDate lifecycleStatus status rejectionReason packageSnapshot paymentStatus'
+        'electionName electionDate electionStartAt electionEndAt lifecycleStatus status rejectionReason packageSnapshot paymentStatus'
       )
       .lean();
     if (!election) {
@@ -59,6 +59,8 @@ export async function POST(req) {
         id: String(election._id),
         electionName: election.electionName,
         electionDate: election.electionDate,
+        electionStartAt: election.electionStartAt || election.electionDate,
+        electionEndAt: election.electionEndAt,
         status: election.lifecycleStatus || election.status,
         rejectionReason: election.rejectionReason || '',
         package: election.packageSnapshot,

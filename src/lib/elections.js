@@ -82,12 +82,31 @@ export function normalizeElectionPayload(body, requireComplete = false) {
   const electionSuperAdminEmail = normalizeEmail(
     body?.electionSuperAdminEmail
   );
+  const hasElectionStartAt = Boolean(body?.electionStartAt);
+  const hasElectionEndAt = Boolean(body?.electionEndAt);
+  const electionStartAt = hasElectionStartAt
+    ? new Date(body.electionStartAt)
+    : null;
+  const electionEndAt = hasElectionEndAt
+    ? new Date(body.electionEndAt)
+    : null;
 
   if (!electionName || !cooperativeName || !body?.electionDate) {
     return { error: 'Election name, cooperative name, and date are required.' };
   }
   if (Number.isNaN(electionDate.getTime())) {
     return { error: 'Enter a valid election date.' };
+  }
+  if (hasElectionStartAt !== hasElectionEndAt) {
+    return { error: 'Enter both the election start and end date/time.' };
+  }
+  if (
+    hasElectionStartAt &&
+    (Number.isNaN(electionStartAt.getTime()) ||
+      Number.isNaN(electionEndAt.getTime()) ||
+      electionEndAt <= electionStartAt)
+  ) {
+    return { error: 'Election end date/time must be after its start date/time.' };
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(electionSuperAdminEmail)) {
     return { error: 'Enter a valid Election Super Admin email address.' };
@@ -174,6 +193,7 @@ export function normalizeElectionPayload(body, requireComplete = false) {
       electionName,
       cooperativeName,
       electionDate,
+      ...(hasElectionStartAt ? { electionStartAt, electionEndAt } : {}),
       electionSuperAdminEmail,
       branches,
       posts,

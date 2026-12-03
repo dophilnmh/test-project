@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Layout } from '@/components/layout/Layout';
@@ -76,10 +77,25 @@ export default function ElectionRequestStatusPage() {
             <div className="space-y-2 text-sm">
               <p><strong>Election:</strong> {request.electionName}</p>
               <p><strong>Status:</strong> {request.status.replaceAll('_', ' ').toUpperCase()}</p>
+              <p><strong>Starts:</strong> {new Date(request.electionStartAt || request.electionDate).toLocaleString()}</p>
+              {request.electionEndAt ? (
+                <p><strong>Ends:</strong> {new Date(request.electionEndAt).toLocaleString()}</p>
+              ) : null}
               <p><strong>Package:</strong> {request.package?.name}</p>
               <p><strong>Agreed amount:</strong> {request.package?.currency} {Number(request.package?.amount || 0).toLocaleString()}</p>
               <p><strong>Payment:</strong> {String(request.paymentStatus).toUpperCase()}</p>
               {request.rejectionReason ? <p className="text-destructive"><strong>Review note:</strong> {request.rejectionReason}</p> : null}
+              {request.status === 'approved' ? (
+                <div className="mt-4 rounded-lg border border-primary/30 bg-primary/5 p-4">
+                  <p>Your election is approved. Sign in with the organizer account details sent to your email to upload voters and pay the hosting fee.</p>
+                  <Link
+                    href="/login?next=%2Felections"
+                    className="mt-3 inline-flex rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground"
+                  >
+                    Sign in to manage election
+                  </Link>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </section>

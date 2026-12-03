@@ -13,7 +13,8 @@ const INITIAL_FORM = {
   organizerPhone: '',
   organizerOrganization: '',
   electionCategory: '',
-  electionDate: '',
+  electionStartAt: '',
+  electionEndAt: '',
   expectedCandidateCount: '',
   expectedVoterCount: '',
   branches: '',
@@ -96,6 +97,15 @@ export default function ElectionRequestPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
+          electionDate: form.electionStartAt
+            ? new Date(form.electionStartAt).toISOString()
+            : '',
+          electionStartAt: form.electionStartAt
+            ? new Date(form.electionStartAt).toISOString()
+            : '',
+          electionEndAt: form.electionEndAt
+            ? new Date(form.electionEndAt).toISOString()
+            : '',
           expectedCandidateCount: Number(form.expectedCandidateCount),
           expectedVoterCount: Number(form.expectedVoterCount),
           branches: splitLines(form.branches),
@@ -134,6 +144,8 @@ export default function ElectionRequestPage() {
             <div className="rounded-xl border border-border bg-background p-4 text-sm">
               <p>Request reference: <code>{request.reference}</code></p>
               <p className="mt-1">Package: {request.packageName}</p>
+              <p className="mt-1">Starts: {new Date(form.electionStartAt).toLocaleString()}</p>
+              <p className="mt-1">Ends: {new Date(form.electionEndAt).toLocaleString()}</p>
               <p className="mt-1">Quoted hosting price: KES {request.amount.toLocaleString()}</p>
               {!request.emailSent ? (
                 <p className="mt-3 break-all text-xs">
@@ -166,7 +178,7 @@ export default function ElectionRequestPage() {
             </p>
             <h1 className="mt-2 text-3xl font-bold">Request an election</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Submit your details for System Owner approval. You do not need an organizer account to apply.
+              Submit your election details for System Owner approval. After approval, sign in to upload your voter workbook and pay the hosting fee.
             </p>
           </header>
 
@@ -197,8 +209,11 @@ export default function ElectionRequestPage() {
                 {categories.map((category) => <option key={category} value={category}>{category.replaceAll('-', ' ')}</option>)}
               </select>
             </label>
-            <label className="text-sm font-medium">Election date
-              <input required type="date" min={new Date().toISOString().slice(0, 10)} value={form.electionDate} onChange={(event) => setField('electionDate', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
+            <label className="text-sm font-medium">Election start date and time
+              <input required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
+            </label>
+            <label className="text-sm font-medium">Election end date and time
+              <input required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
             </label>
             <label className="text-sm font-medium">Expected candidates
               <input required type="number" min="1" value={form.expectedCandidateCount} onChange={(event) => setField('expectedCandidateCount', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />

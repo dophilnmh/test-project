@@ -181,7 +181,7 @@ export default function ElectionAdminPage() {
                 Manage package terms, review election requests, and verify hosting payments.
               </p>
             </div>
-            <Link href="/elections" className="text-sm text-primary underline">
+            <Link href="/admin/elections/manage" className="text-sm text-primary underline">
               Election workspace
             </Link>
           </header>
@@ -251,7 +251,7 @@ export default function ElectionAdminPage() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <h3 className="text-lg font-semibold">{election.electionName}</h3>
-                    <p className="text-sm text-muted-foreground">{election.cooperativeName} · {election.electionCategory} · {new Date(election.electionDate).toLocaleDateString()}</p>
+                    <p className="text-sm text-muted-foreground">{election.cooperativeName} · {election.electionCategory} · {new Date(election.electionStartAt || election.electionDate).toLocaleString()} – {election.electionEndAt ? new Date(election.electionEndAt).toLocaleString() : 'End time not set'}</p>
                     <p className="mt-2 text-sm">Organizer: {election.organizerName} · {election.electionSuperAdminEmail} · {election.organizerPhone}</p>
                     <p className="text-sm">Organization: {election.organizerOrganization || election.cooperativeName}</p>
                     <p className="text-sm">Package: {election.packageSnapshot?.name} · {money(election.packageSnapshot?.amount, election.packageSnapshot?.currency)}</p>

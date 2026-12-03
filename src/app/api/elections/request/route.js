@@ -30,7 +30,8 @@ export async function POST(req) {
       body?.organizerOrganization || cooperativeName
     ).trim();
     const electionCategory = normalizeElectionCategory(body?.electionCategory);
-    const electionDate = new Date(body?.electionDate);
+    const electionStartAt = new Date(body?.electionStartAt);
+    const electionEndAt = new Date(body?.electionEndAt);
     const candidateCount = Number(body?.expectedCandidateCount);
     const voterCount = Number(body?.expectedVoterCount);
     const packageId = String(body?.packageId || '');
@@ -50,8 +51,10 @@ export async function POST(req) {
       !isEmail(organizerEmail) ||
       organizerPhone.replace(/\D/g, '').length < 7 ||
       !electionCategory ||
-      Number.isNaN(electionDate.getTime()) ||
-      electionDate.getTime() < Date.now() ||
+      Number.isNaN(electionStartAt.getTime()) ||
+      Number.isNaN(electionEndAt.getTime()) ||
+      electionStartAt.getTime() < Date.now() ||
+      electionEndAt <= electionStartAt ||
       !Number.isInteger(candidateCount) ||
       candidateCount < 1 ||
       !Number.isInteger(voterCount) ||
@@ -64,7 +67,7 @@ export async function POST(req) {
         {
           success: false,
           message:
-            'Complete the election, organizer, category, date, candidate/voter estimates, branches, posts, and package fields with valid values.',
+            'Complete the election, organizer, category, start/end date and time, candidate/voter estimates, branches, posts, and package fields with valid values.',
         },
         { status: 400 }
       );
@@ -130,7 +133,9 @@ export async function POST(req) {
     const election = await Election.create({
       electionName,
       cooperativeName,
-      electionDate,
+      electionDate: electionStartAt,
+      electionStartAt,
+      electionEndAt,
       electionSuperAdminEmail: organizerEmail,
       electionSuperAdminId: null,
       createdByEmail: organizerEmail,
@@ -189,6 +194,8 @@ export async function POST(req) {
       text: [
         `Your election request has been received and is pending System Owner review.`,
         `Election: ${electionName}`,
+        `Starts: ${electionStartAt.toLocaleString()}`,
+        `Ends: ${electionEndAt.toLocaleString()}`,
         `Package: ${electionPackage.name}`,
         `Hosting price: KES ${amount.toLocaleString()}`,
         `Request reference: ${election._id}`,

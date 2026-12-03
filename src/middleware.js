@@ -32,6 +32,7 @@ export async function middleware(req) {
   if (
     path.startsWith('/dashboard') ||
     path.startsWith('/admin') ||
+    path === '/elections' ||
     path.startsWith('/organizer') ||
     path.startsWith('/member') ||
     path.startsWith('/finance')
@@ -40,6 +41,15 @@ export async function middleware(req) {
       if (String(session.user.status || '').toLowerCase() === 'suspended') {
         return NextResponse.redirect(
           new URL(`/login?next=${encodeURIComponent(path)}`, req.url)
+        );
+      }
+
+      if (
+        path === '/elections' &&
+        ['admin', 'superadmin'].includes(session.user.role)
+      ) {
+        return NextResponse.redirect(
+          new URL('/admin/elections/manage', req.url)
         );
       }
 
@@ -69,6 +79,7 @@ export const config = {
   matcher: [
     '/dashboard',
     '/admin/:path*',
+    '/elections',
     '/organizer/:path*',
     '/member/:path*',
     '/finance/:path*',

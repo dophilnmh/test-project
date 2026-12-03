@@ -19,6 +19,7 @@ const PATH_RULES = [
     prefix: '/elections',
     roles: [
       'superadmin',
+      'organizer',
       'election_superadmin',
       'branch_admin',
       'branch_observer',

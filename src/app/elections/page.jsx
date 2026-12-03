@@ -1,13 +1,16 @@
 import { auth } from '@/app/auth';
-import ElectionWorkspace from './workspace';
-import PublicElectionList from './public-list';
+import { redirect } from 'next/navigation';
+import ElectionWorkspace from '@/app/admin/elections/manage/workspace';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ElectionsPage() {
   const session = await auth();
   if (!session?.user) {
-    return <PublicElectionList />;
+    redirect('/login?next=/elections');
+  }
+  if (['admin', 'superadmin'].includes(session.user.role)) {
+    redirect('/admin/elections/manage');
   }
 
   return (

@@ -41,7 +41,12 @@ const menuItems = [
   { icon: BarChart3, label: 'Analytics', href: '/admin/analytics' },
   { icon: Store, label: 'Shop', href: '/admin/shop' },
   { icon: Vote, label: 'Polls CRUD', href: '/admin/voting' },
-  { icon: ShieldCheck, label: 'Election Management System', href: '/elections' },
+  {
+    icon: ShieldCheck,
+    label: 'Election Management System',
+    href: '/admin/elections/manage',
+    superadminOnly: true,
+  },
   {
     icon: ShieldCheck,
     label: 'Election Hosting',

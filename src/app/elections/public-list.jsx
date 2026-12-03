@@ -86,8 +86,10 @@ export default function PublicElectionList() {
               </p>
               <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
                 <CalendarDays className="h-4 w-4 text-primary" />
-                {election.electionDate
-                  ? new Date(election.electionDate).toLocaleDateString()
+                {election.electionStartAt || election.electionDate
+                  ? new Date(
+                      election.electionStartAt || election.electionDate
+                    ).toLocaleString()
                   : 'Date unavailable'}
               </p>
               <div className="mt-5 border-t border-border/70 pt-4">

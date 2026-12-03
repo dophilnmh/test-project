@@ -11,7 +11,7 @@ import Election from '@/app/models/Election';
 import ElectionPayment from '@/app/models/ElectionPayment';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import User from '@/app/models/User';
-import { canManageElection } from '@/lib/elections';
+import { isElectionSuperAdmin } from '@/lib/elections';
 import { createEntryCode, createTicketCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
 
@@ -77,7 +77,7 @@ export async function POST(request) {
           { status: 401 }
         );
       }
-      if (!election || !canManageElection(session.user, election)) {
+      if (!election || !isElectionSuperAdmin(session.user, election)) {
         return NextResponse.json(
           { success: false, message: 'You cannot pay for this election.' },
           { status: election ? 403 : 404 }

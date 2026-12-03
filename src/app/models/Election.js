@@ -67,6 +67,8 @@ const electionSchema = new Schema(
     electionName: { type: String, required: true, trim: true },
     cooperativeName: { type: String, required: true, trim: true },
     electionDate: { type: Date, required: true },
+    electionStartAt: { type: Date, default: null },
+    electionEndAt: { type: Date, default: null },
     electionSuperAdminEmail: {
       type: String,
       required: true,

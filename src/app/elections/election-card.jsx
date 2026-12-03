@@ -544,14 +544,19 @@ export default function ElectionCard({
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
-          <p>Election date: {new Date(election.electionDate).toLocaleDateString()}</p>
+          <p>
+            Starts: {new Date(election.electionStartAt || election.electionDate).toLocaleString()}
+          </p>
+          {election.electionEndAt ? (
+            <p>Ends: {new Date(election.electionEndAt).toLocaleString()}</p>
+          ) : null}
           <p>Branches: {(election.branches || []).length}</p>
           <p>Posts: {(election.posts || []).length}</p>
           <p>Voters: {(election.voters || []).length}</p>
         </div>
       )}
 
-      {manager &&
+      {electionSuperAdmin &&
       election.packageSnapshot?.packageId &&
       ['approved', 'activated', 'completed'].includes(election.status) ? (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4">
@@ -1139,7 +1144,7 @@ export default function ElectionCard({
         </section>
       ) : null}
 
-      {manager && canImportVoters ? (
+      {electionSuperAdmin && canImportVoters ? (
         <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
           {uploading ? 'Uploading…' : 'Upload voter workbook (.xlsx or .csv)'}
           <input

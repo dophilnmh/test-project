@@ -242,6 +242,10 @@ export async function POST(_, { params }) {
       text: [
         `Your election request has been approved.`,
         `Election: ${pendingElection.electionName}`,
+        `Starts: ${new Date(pendingElection.electionStartAt || pendingElection.electionDate).toLocaleString()}`,
+        ...(pendingElection.electionEndAt
+          ? [`Ends: ${new Date(pendingElection.electionEndAt).toLocaleString()}`]
+          : []),
         `Package: ${pendingElection.packageSnapshot?.name || 'Not specified'}`,
         `Agreed hosting amount: KES ${Number(pendingElection.packageSnapshot?.amount || 0).toLocaleString()}`,
         `Sign in at ${new URL('/login', applicationUrl).toString()}.`,

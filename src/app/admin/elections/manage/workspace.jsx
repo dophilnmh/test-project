@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
-import ElectionCard from './election-card';
+import ElectionCard from '@/app/elections/election-card';
 import {
   duplicatePostsMessage,
   findDuplicatePostNames,
@@ -14,21 +14,38 @@ const EMPTY_FORM = {
   electionName: '',
   cooperativeName: '',
   electionDate: '',
+  electionStartAt: '',
+  electionEndAt: '',
   electionSuperAdminName: '',
   electionSuperAdminEmail: '',
+  electionSuperAdminUsername: '',
+  electionSuperAdminPassword: '',
   branchesText: '',
   postsText: '',
 };
 
 function toForm(election) {
+  const toLocalDateTime = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  };
+
   return {
     electionName: election.electionName || '',
     cooperativeName: election.cooperativeName || '',
     electionDate: election.electionDate
       ? new Date(election.electionDate).toISOString().slice(0, 10)
       : '',
+    electionStartAt: toLocalDateTime(election.electionStartAt),
+    electionEndAt: toLocalDateTime(election.electionEndAt),
     electionSuperAdminName: '',
     electionSuperAdminEmail: election.electionSuperAdminEmail || '',
+    electionSuperAdminUsername: '',
+    electionSuperAdminPassword: '',
     branchesText: (election.branches || []).join('\n'),
     postsText: (election.posts || [])
       .map(
@@ -52,8 +69,16 @@ function toPayload(form) {
     electionName: form.electionName,
     cooperativeName: form.cooperativeName,
     electionDate: form.electionDate,
+    electionStartAt: form.electionStartAt
+      ? new Date(form.electionStartAt).toISOString()
+      : '',
+    electionEndAt: form.electionEndAt
+      ? new Date(form.electionEndAt).toISOString()
+      : '',
     electionSuperAdminName: form.electionSuperAdminName,
     electionSuperAdminEmail: form.electionSuperAdminEmail,
+    electionSuperAdminUsername: form.electionSuperAdminUsername,
+    electionSuperAdminPassword: form.electionSuperAdminPassword,
     branches: lines(form.branchesText),
     posts: lines(form.postsText).map((line) => {
       const [name, candidateText = ''] = line.split('|');
@@ -90,6 +115,7 @@ export default function ElectionWorkspace({
   currentRole,
   branchName,
   isPlatformOwner,
+  inAdmin = false,
 }) {
   const [elections, setElections] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -150,10 +176,12 @@ export default function ElectionWorkspace({
         }
       );
       const data = await readResponse(response);
-      if (data.temporaryPassword) {
+      if (data.newAccountCreated) {
         setIssuedCredential({
           email: data.election.electionSuperAdminEmail,
-          password: data.temporaryPassword,
+          username: data.username,
+          password: form.electionSuperAdminPassword,
+          emailSent: data.emailSent,
         });
       }
       setFeedback(data.message || 'Election setup saved.');
@@ -283,8 +311,8 @@ export default function ElectionWorkspace({
 
   return (
     <>
-      <Navbar />
-      <main className="min-h-screen bg-background px-4 pb-12 pt-24 text-foreground sm:px-6 lg:px-10">
+      {!inAdmin ? <Navbar /> : null}
+      <main className={`min-h-screen bg-background px-4 pb-12 text-foreground sm:px-6 lg:px-10 ${inAdmin ? 'pt-4' : 'pt-24'}`}>
         <div className="mx-auto max-w-6xl space-y-8">
           <header className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-sm sm:p-8">
             <Link
@@ -340,14 +368,18 @@ export default function ElectionWorkspace({
 
           {issuedCredential ? (
             <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
-              <h2 className="font-bold">Save this temporary Election Super Admin login</h2>
+              <h2 className="font-bold">Election Super Admin account created</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                The password is shown only once. Share it securely and have the
-                recipient sign in through the existing login page.
+                {issuedCredential.emailSent
+                  ? 'The login details were sent to the account email.'
+                  : 'The email could not be delivered. Share these details securely and ask the recipient to change the password after signing in.'}
               </p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
                 <p className="rounded-lg bg-background p-3 text-sm">
                   Email: <strong>{issuedCredential.email}</strong>
+                </p>
+                <p className="rounded-lg bg-background p-3 text-sm">
+                  Username: <strong>{issuedCredential.username}</strong>
                 </p>
                 <p className="flex items-center justify-between gap-2 rounded-lg bg-background p-3 text-sm">
                   Password: <code className="break-all">{issuedCredential.password}</code>
@@ -422,6 +454,29 @@ export default function ElectionWorkspace({
                     />
                   </label>
                   <label className="text-sm font-medium">
+                    Election start date and time
+                    <input
+                      type="datetime-local"
+                      value={form.electionStartAt}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setField('electionStartAt', value);
+                        if (value) setField('electionDate', value.slice(0, 10));
+                      }}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                    />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Election end date and time
+                    <input
+                      type="datetime-local"
+                      min={form.electionStartAt || undefined}
+                      value={form.electionEndAt}
+                      onChange={(event) => setField('electionEndAt', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                    />
+                  </label>
+                  <label className="text-sm font-medium">
                     Election Super Admin name
                     <input
                       value={form.electionSuperAdminName}
@@ -442,9 +497,32 @@ export default function ElectionWorkspace({
                     />
                     <span className="mt-1 block text-xs font-normal text-muted-foreground">
                       Existing Platform Owner/admin accounts cannot be assigned.
-                      A new account receives a temporary password shown once.
+                      {editingId
+                        ? ' The assigned account cannot be changed after creation.'
+                        : ' For a new account, set a username and password below; the login details will be emailed to this address.'}
                     </span>
                   </label>
+                  {!editingId ? <label className="text-sm font-medium">
+                    New account username
+                    <input
+                      autoComplete="off"
+                      value={form.electionSuperAdminUsername}
+                      onChange={(event) => setField('electionSuperAdminUsername', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="Required for a new account"
+                    />
+                  </label> : null}
+                  {!editingId ? <label className="text-sm font-medium">
+                    New account password
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value={form.electionSuperAdminPassword}
+                      onChange={(event) => setField('electionSuperAdminPassword', event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-normal"
+                      placeholder="At least 12 characters"
+                    />
+                  </label> : null}
                 </div>
 
                 <div className="mt-5 space-y-4">

@@ -25,7 +25,7 @@ export async function GET() {
     const [elections, payments] = await Promise.all([
       Election.find({})
         .select(
-          'electionName cooperativeName electionDate electionCategory organizerName organizerPhone organizerOrganization electionSuperAdminEmail status lifecycleStatus paymentStatus packageSnapshot expectedCandidateCount expectedVoterCount voters posts branches createdAt approvedAt activatedAt votingStatus'
+          'electionName cooperativeName electionDate electionStartAt electionEndAt electionCategory organizerName organizerPhone organizerOrganization electionSuperAdminEmail status lifecycleStatus paymentStatus packageSnapshot expectedCandidateCount expectedVoterCount voters posts branches createdAt approvedAt activatedAt votingStatus'
         )
         .sort({ createdAt: -1 })
         .lean(),

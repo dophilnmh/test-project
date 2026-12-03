@@ -6,6 +6,7 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import User from '@/app/models/User';
 import Organizer from '@/app/models/Organizer';
 import { auth } from '@/app/auth';
+import { sendMailSafe } from '@/lib/mailer';
 import {
   canViewElection,
   isBranchUser,
@@ -13,7 +14,6 @@ import {
   normalizeEmail,
   normalizeElectionPayload,
 } from '@/lib/elections';
-import { generateTemporaryPassword } from '@/lib/electionSecurity';
 
 function electionSummary(election, user) {
   if (!isBranchUser(user)) return election;
@@ -115,7 +115,6 @@ export async function POST(req) {
       },
     });
     let existingOrganizer = null;
-    let temporaryPassword = '';
 
     if (electionSuperAdmin) {
       if (
@@ -167,13 +166,46 @@ export async function POST(req) {
         );
       }
 
-      temporaryPassword = generateTemporaryPassword();
+      const username = String(body?.electionSuperAdminUsername || '').trim();
+      const password = String(body?.electionSuperAdminPassword || '');
+      if (!/^[a-zA-Z0-9._-]{3,30}$/.test(username)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'Choose a username of 3-30 letters, numbers, dots, underscores, or hyphens.',
+          },
+          { status: 400 }
+        );
+      }
+      if (password.length < 12 || password.length > 128) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Choose a password between 12 and 128 characters.',
+          },
+          { status: 400 }
+        );
+      }
+      const existingUsername = await User.findOne({
+        $expr: {
+          $eq: [{ $toLower: '$username' }, username.toLowerCase()],
+        },
+      }).select('_id');
+      if (existingUsername) {
+        return NextResponse.json(
+          { success: false, message: 'That username is already in use.' },
+          { status: 409 }
+        );
+      }
+
       electionSuperAdmin = await User.create({
         firstName,
         lastName,
         name: fullName,
         email: electionSuperAdminEmail,
-        password: await bcrypt.hash(temporaryPassword, 12),
+        username,
+        password: await bcrypt.hash(password, 12),
         role: 'election_superadmin',
         status: 'Active',
         registeredByAdmin: true,
@@ -210,13 +242,33 @@ export async function POST(req) {
       details: 'Platform Owner created election setup.',
     });
 
+    let emailSent = null;
+    if (provisionedUserId) {
+      const emailDelivery = await sendMailSafe({
+        to: electionSuperAdminEmail,
+        subject: `Election account details: ${election.electionName}`,
+        text: [
+          `An Election Super Admin account has been created for ${election.electionName}.`,
+          `Login page: ${new URL('/login', process.env.NEXTAUTH_URL || new URL(req.url).origin).toString()}`,
+          `Username: ${electionSuperAdmin.username}`,
+          `Password: ${String(body?.electionSuperAdminPassword || '')}`,
+          'For your security, change your password after signing in.',
+        ].join('\n'),
+      });
+      emailSent = emailDelivery.ok;
+    }
+
     return NextResponse.json(
       {
         success: true,
         election,
-        ...(temporaryPassword ? { temporaryPassword } : {}),
-        message: temporaryPassword
-          ? 'Election created. Save the Election Super Admin temporary password; it is shown only once.'
+        newAccountCreated: Boolean(provisionedUserId),
+        ...(provisionedUserId ? { username: electionSuperAdmin.username } : {}),
+        emailSent,
+        message: provisionedUserId
+          ? emailSent
+            ? 'Election created and the account login details were emailed.'
+            : 'Election created, but the account email could not be delivered. Share the login details securely.'
           : 'Election created and assigned to the existing system account.',
       },
       { status: 201 }

@@ -18,7 +18,7 @@ import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction'
 import User from '@/app/models/User';
 import { createTicketCode, createEntryCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
-import { canManageElection } from '@/lib/elections';
+import { isElectionSuperAdmin } from '@/lib/elections';
 
 function normalizePhone(phone) {
   const trimmed = String(phone || '').replace(/\s+/g, '');
@@ -335,7 +335,7 @@ export async function POST(req) {
           { status: 401 }
         );
       }
-      if (!election || !canManageElection(session.user, election)) {
+      if (!election || !isElectionSuperAdmin(session.user, election)) {
         return NextResponse.json(
           { success: false, message: 'You cannot pay for this election.' },
           { status: election ? 403 : 404 }
