@@ -45,13 +45,25 @@ const menuItems = [
     icon: ShieldCheck,
     label: 'Election Management System',
     href: '/admin/elections/manage',
-    superadminOnly: true,
+    roles: ['superadmin'],
+  },
+  {
+    icon: ShieldCheck,
+    label: 'Election Management',
+    href: '/elections',
+    roles: ['election_superadmin', 'branch_admin', 'branch_observer'],
+  },
+  {
+    icon: ShieldCheck,
+    label: 'Request Election Hosting',
+    href: '/elections/request',
+    roles: ['admin'],
   },
   {
     icon: ShieldCheck,
     label: 'Election Hosting',
     href: '/admin/elections',
-    superadminOnly: true,
+    roles: ['superadmin'],
   },
   { icon: Trophy, label: 'Competitions CRUD', href: '/admin/competitions' },
   { icon: BookText, label: 'Blogs', href: '/admin/blogs' },
@@ -118,6 +130,11 @@ export const AdminLayout = ({ children }) => {
   const logoutTimeoutRef = useRef(null);
   const userName = session?.user?.name || session?.user?.email || 'Admin';
   const role = session?.user?.role || 'admin';
+  const isElectionRole = [
+    'election_superadmin',
+    'branch_admin',
+    'branch_observer',
+  ].includes(role);
   const initials = getInitials(userName);
   const today = new Date();
   const greeting = getGreeting();
@@ -204,13 +221,15 @@ export const AdminLayout = ({ children }) => {
       >
         <div className="mb-8 flex shrink-0 items-center justify-between">
           <Link
-            href="/admin"
+            href={isElectionRole ? '/elections' : '/admin'}
             className="flex items-center gap-2 text-sidebar-foreground"
           >
             <span className="rounded-lg bg-sidebar-primary/20 p-2 text-sidebar-primary">
               <ShieldCheck className="h-5 w-5" />
             </span>
-            <span className="font-semibold">NimblyPolls Admin</span>
+            <span className="font-semibold">
+              {isElectionRole ? 'NimblyPolls Elections' : 'NimblyPolls Admin'}
+            </span>
           </Link>
           <button className="lg:hidden" onClick={() => setMobileOpen(false)}>
             <X className="h-5 w-5 text-sidebar-foreground" />
@@ -282,9 +301,14 @@ export const AdminLayout = ({ children }) => {
         <ScrollArea className="min-h-0 flex-1 pr-1">
           <nav className="space-y-2">
             {menuItems
-              .filter((item) => !item.superadminOnly || role === 'superadmin')
+              .filter((item) =>
+                isElectionRole
+                  ? item.roles?.includes(role)
+                  : !item.roles || item.roles.includes(role)
+              )
               .map((item) => {
-                const active = pathname === item.href;
+                const active =
+                  pathname === item.href || pathname.startsWith(`${item.href}/`);
                 return (
                   <Link
                     key={item.href}
@@ -306,10 +330,10 @@ export const AdminLayout = ({ children }) => {
 
         <div className="mt-4 shrink-0 space-y-2 border-t border-sidebar-border pt-4">
           <Link
-            href="/events"
+            href={isElectionRole ? '/elections/request' : '/events'}
             className="block rounded-lg px-3 py-2 text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent"
           >
-            View Public Events
+            {isElectionRole ? 'Request Election Hosting' : 'View Public Events'}
           </Link>
           <button
             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10"
@@ -327,9 +351,13 @@ export const AdminLayout = ({ children }) => {
             <Menu className="h-6 w-6 text-foreground" />
           </button>
           <div>
-            <p className="text-sm text-muted-foreground">Admin Portal</p>
+            <p className="text-sm text-muted-foreground">
+              {isElectionRole ? 'Election Portal' : 'Admin Portal'}
+            </p>
             <h2 className="text-lg font-semibold text-foreground">
-              Event Moderation & Ticket Ops
+              {isElectionRole
+                ? 'Election Management'
+                : 'Event Moderation & Ticket Ops'}
             </h2>
           </div>
         </header>

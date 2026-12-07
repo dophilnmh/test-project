@@ -3,7 +3,11 @@ export const runtime = 'nodejs';
 
 import { NextResponse } from 'next/server';
 import { auth } from './app/auth';
-import { canAccessPath, getRoleHome } from './lib/roleRedirect';
+import {
+  canAccessPath,
+  getElectionDestination,
+  getRoleHome,
+} from './lib/roleRedirect';
 
 export async function middleware(req) {
   const session = await auth();
@@ -49,7 +53,7 @@ export async function middleware(req) {
         ['admin', 'superadmin'].includes(session.user.role)
       ) {
         return NextResponse.redirect(
-          new URL('/admin/elections/manage', req.url)
+          new URL(getElectionDestination(session.user.role), req.url)
         );
       }
 

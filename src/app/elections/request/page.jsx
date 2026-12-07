@@ -180,6 +180,15 @@ export default function ElectionRequestPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               Submit your election details for System Owner approval. After approval, sign in to upload your voter workbook and pay the hosting fee.
             </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Already have an account?{' '}
+              <Link
+                href="/login?next=/elections/request"
+                className="font-medium text-primary hover:underline"
+              >
+                Sign in
+              </Link>
+            </p>
           </header>
 
           {error ? <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}

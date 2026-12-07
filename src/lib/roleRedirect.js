@@ -34,6 +34,12 @@ export function getRoleHome(role) {
   return ROLE_HOME[role] || '/events';
 }
 
+export function getElectionDestination(role) {
+  if (role === 'superadmin') return '/admin/elections';
+  if (role === 'admin') return '/elections/request';
+  return '/elections';
+}
+
 export function getRequiredRoles(pathname) {
   const matched = PATH_RULES.find((rule) => pathname.startsWith(rule.prefix));
   return matched ? matched.roles : null;

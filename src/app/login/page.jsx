@@ -13,6 +13,9 @@ import { getRoleHome } from '@/lib/roleRedirect';
 
 const LoginForm = () => {
   const searchParams = useSearchParams();
+  const isElectionLogin = (searchParams.get('next') || '').startsWith(
+    '/elections'
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -184,28 +187,40 @@ const LoginForm = () => {
             </Button>
           </form>
 
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card px-2 text-muted-foreground">
-                Need an organizer account?
-              </span>
-            </div>
-          </div>
+          {isElectionLogin ? (
+            <p className="mt-6 text-center text-sm text-muted-foreground">
+              Don&apos;t have an account?{' '}
+              <Link
+                href="/elections/request"
+                className="text-primary hover:underline"
+              >
+                Create an election hosting request
+              </Link>
+            </p>
+          ) : (
+            <>
+              <div className="relative my-6">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-border" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-card px-2 text-muted-foreground">
+                    Need an organizer account?
+                  </span>
+                </div>
+              </div>
 
-          {/* Register CTA */}
-          <p className="text-center text-sm text-muted-foreground">
-            Create events and manage submissions.{' '}
-            <Link
-              href="/organizer/register"
-              className="text-primary hover:underline"
-            >
-              Register as organizer
-            </Link>
-          </p>
+              <p className="text-center text-sm text-muted-foreground">
+                Create events and manage submissions.{' '}
+                <Link
+                  href="/organizer/register"
+                  className="text-primary hover:underline"
+                >
+                  Register as organizer
+                </Link>
+              </p>
+            </>
+          )}
         </div>
 
         {/* Back to Home */}
