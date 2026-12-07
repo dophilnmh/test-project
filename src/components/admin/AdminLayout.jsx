@@ -44,8 +44,14 @@ const menuItems = [
   {
     icon: ShieldCheck,
     label: 'Election Management System',
-    href: '/admin/elections/manage',
     roles: ['superadmin'],
+    children: [
+      { label: 'Manage Elections', href: '/admin/elections/manage' },
+      {
+        label: 'Create Election',
+        href: '/admin/elections/manage/create',
+      },
+    ],
   },
   {
     icon: ShieldCheck,
@@ -307,14 +313,56 @@ export const AdminLayout = ({ children }) => {
                   : !item.roles || item.roles.includes(role)
               )
               .map((item) => {
-                const active =
-                  pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const itemActive = item.children
+                  ? item.children.some(
+                      (child) =>
+                        pathname === child.href ||
+                        pathname.startsWith(`${child.href}/`)
+                    )
+                  : pathname === item.href ||
+                    pathname.startsWith(`${item.href}/`);
+                if (item.children) {
+                  return (
+                    <div key={item.label} className="space-y-1">
+                      <div
+                        className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
+                          itemActive
+                            ? 'text-sidebar-foreground'
+                            : 'text-sidebar-foreground/80'
+                        }`}
+                      >
+                        <item.icon className="h-4.5 w-4.5" />
+                        {item.label}
+                      </div>
+                      <div className="ml-5 space-y-1 border-l border-sidebar-border pl-3">
+                        {item.children.map((child) => {
+                          const childActive = pathname === child.href;
+                          return (
+                            <Link
+                              key={child.href}
+                              href={child.href}
+                              className={`block rounded-lg px-3 py-2 text-sm transition ${
+                                childActive
+                                  ? 'bg-sidebar-primary text-sidebar-primary-foreground'
+                                  : 'text-sidebar-foreground/70 hover:bg-sidebar-accent'
+                              }`}
+                              onClick={() => setMobileOpen(false)}
+                            >
+                              {child.label}
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
-                      active
+                      itemActive
                         ? 'bg-sidebar-primary text-sidebar-primary-foreground'
                         : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'
                     }`}

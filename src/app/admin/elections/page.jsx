@@ -130,8 +130,12 @@ export default function ElectionAdminPage() {
           body: JSON.stringify({ rejectionReason }),
         })
       );
-      setNotice(data.message || `Election ${action}d.`);
       await loadData();
+      if (data.smsSent === false) {
+        setError(data.message || 'Election approved, but the SMS confirmation failed.');
+      } else {
+        setNotice(data.message || `Election ${action}d.`);
+      }
     } catch (reviewError) {
       setError(reviewError.message || `Unable to ${action} election.`);
     } finally {

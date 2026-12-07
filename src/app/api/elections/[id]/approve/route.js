@@ -9,6 +9,7 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import User from '@/app/models/User';
 import Organizer from '@/app/models/Organizer';
 import { sendMailSafe } from '@/lib/mailer';
+import { sendSmsSafe } from '@/lib/sms';
 import { generateTemporaryPassword } from '@/lib/electionSecurity';
 import {
   duplicatePostsMessage,
@@ -16,6 +17,19 @@ import {
   isPlatformOwner,
   normalizeEmail,
 } from '@/lib/elections';
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => {
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return entities[character];
+  });
+}
 
 async function rollbackElectionApproval(approval, user) {
   const rolledBack = await Election.findOneAndUpdate(
@@ -236,9 +250,36 @@ export async function POST(_, { params }) {
       '/',
       process.env.NEXTAUTH_URL || 'http://localhost:3000'
     );
+    const signInUrl = new URL('/login', applicationUrl).toString();
     const emailDelivery = await sendMailSafe({
       to: organizerEmail,
       subject: `Election request approved: ${pendingElection.electionName}`,
+      html: [
+        '<div style="background:#f4f7fb;padding:32px 16px;font-family:Arial,sans-serif;color:#172033">',
+        '<div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e3e8f0;border-radius:16px;overflow:hidden">',
+        '<div style="background:#123a68;padding:24px 28px;color:#ffffff">',
+        '<p style="margin:0 0 8px;font-size:12px;letter-spacing:2px;text-transform:uppercase">NimblyPolls Election Hosting</p>',
+        '<h1 style="margin:0;font-size:24px">Your request is approved</h1>',
+        '</div>',
+        '<div style="padding:28px">',
+        `<p style="margin:0 0 20px;line-height:1.6">Hello ${escapeHtml(pendingElection.organizerName || 'Organizer')}, your election request has been approved.</p>`,
+        '<div style="padding:16px;border:1px solid #e3e8f0;border-radius:12px;background:#f8fafc">',
+        `<p style="margin:0 0 8px"><strong>Election:</strong> ${escapeHtml(pendingElection.electionName)}</p>`,
+        `<p style="margin:0 0 8px"><strong>Package:</strong> ${escapeHtml(pendingElection.packageSnapshot?.name || 'Not specified')}</p>`,
+        `<p style="margin:0"><strong>Hosting amount:</strong> KES ${Number(pendingElection.packageSnapshot?.amount || 0).toLocaleString()}</p>`,
+        '</div>',
+        '<h2 style="margin:24px 0 8px;font-size:17px">Sign-in details</h2>',
+        `<p style="margin:0 0 8px">Email: <strong>${escapeHtml(organizerEmail)}</strong></p>`,
+        temporaryPassword
+          ? `<p style="margin:0 0 8px">Temporary password: <strong>${escapeHtml(temporaryPassword)}</strong></p><p style="margin:0 0 16px;color:#536176">Change this password after signing in.</p>`
+          : '<p style="margin:0 0 16px;color:#536176">Use your existing system account to sign in.</p>',
+        `<p style="margin:0 0 20px"><a href="${escapeHtml(signInUrl)}" style="display:inline-block;background:#1769aa;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Sign in to your account</a></p>`,
+        '<h2 style="margin:24px 0 8px;font-size:17px">Election activation code</h2>',
+        `<p style="margin:0 0 8px"><code style="display:inline-block;padding:10px 12px;background:#f1f5f9;border-radius:8px">${escapeHtml(activationCode)}</code></p>`,
+        '<p style="margin:0 0 20px;color:#536176">This code is specific to this election and expires in 7 days.</p>',
+        `<p style="margin:0;color:#536176;font-size:13px">Request reference: ${escapeHtml(String(pendingElection._id))}</p>`,
+        '</div></div></div>',
+      ].join(''),
       text: [
         `Your election request has been approved.`,
         `Election: ${pendingElection.electionName}`,
@@ -248,7 +289,7 @@ export async function POST(_, { params }) {
           : []),
         `Package: ${pendingElection.packageSnapshot?.name || 'Not specified'}`,
         `Agreed hosting amount: KES ${Number(pendingElection.packageSnapshot?.amount || 0).toLocaleString()}`,
-        `Sign in at ${new URL('/login', applicationUrl).toString()}.`,
+        `Sign in at ${signInUrl}.`,
         ...(temporaryPassword
           ? [`Email: ${organizerEmail}`, `Temporary password: ${temporaryPassword}`, 'Change your password after signing in.']
           : ['Use your existing system account to sign in.']),
@@ -283,12 +324,26 @@ export async function POST(_, { params }) {
 
     approvalRollback = null;
     provisionedUserId = '';
+    let smsDelivery;
+    try {
+      smsDelivery = await sendSmsSafe({
+        phone: pendingElection.organizerPhone,
+        message:
+          'NimblyPolls: Your election request is approved. Check your email for sign-in instructions and election activation details.',
+      });
+    } catch (smsError) {
+      console.error('Election approval SMS failed:', smsError);
+      smsDelivery = { ok: false, message: 'SMS delivery failed' };
+    }
+
     return NextResponse.json({
       success: true,
-      message: 'Election approved. Organizer credentials and the election-specific activation code were emailed.',
+      message: smsDelivery.ok
+        ? 'Election approved. Sign-in details and the activation code were emailed; an SMS confirmation was sent.'
+        : `Election approved and sign-in details emailed, but SMS confirmation failed: ${typeof smsDelivery.message === 'string' ? smsDelivery.message : 'SMS delivery failed'}.`,
       activationCode,
       election,
-      ...(temporaryPassword ? { temporaryPassword } : {}),
+      smsSent: smsDelivery.ok,
     });
   } catch (error) {
     if (approvalRollback) {

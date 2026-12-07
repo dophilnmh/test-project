@@ -63,6 +63,7 @@ export default function ElectionCard({
   const [closeCode, setCloseCode] = useState('');
   const [closeConfirmation, setCloseConfirmation] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [downloadingVoterTemplate, setDownloadingVoterTemplate] = useState(false);
   const [turnout, setTurnout] = useState(null);
   const [memberNoLookup, setMemberNoLookup] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
@@ -75,6 +76,8 @@ export default function ElectionCard({
   const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [postsText, setPostsText] = useState('');
   const [deleteSetupOpen, setDeleteSetupOpen] = useState(false);
+  const [deleteCodeSent, setDeleteCodeSent] = useState(false);
+  const [deleteCode, setDeleteCode] = useState('');
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -345,6 +348,17 @@ export default function ElectionCard({
     }
   }
 
+  async function downloadVoterTemplate() {
+    setDownloadingVoterTemplate(true);
+    try {
+      await downloadFile(`/api/elections/${election._id}/voters/template`);
+    } catch (downloadError) {
+      showError(downloadError.message || 'Unable to download the voter template.');
+    } finally {
+      setDownloadingVoterTemplate(false);
+    }
+  }
+
   async function savePosts() {
     const lines = postsText
       .split(/\r?\n/)
@@ -401,8 +415,33 @@ export default function ElectionCard({
   async function deleteSetup() {
     setBusy('delete');
     try {
-      const deleted = await onDelete(election._id);
-      if (deleted) setDeleteSetupOpen(false);
+      const deleted = await onDelete(election._id, deleteCode);
+      if (deleted) {
+        setDeleteSetupOpen(false);
+        setDeleteCodeSent(false);
+        setDeleteCode('');
+      }
+    } catch (deleteError) {
+      showError(deleteError.message || 'Unable to delete election setup.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function requestDeleteCode() {
+    setBusy('delete-code');
+    setError('');
+    try {
+      const data = await getData(
+        await fetch(`/api/elections/${election._id}/delete-otp`, {
+          method: 'POST',
+        })
+      );
+      setDeleteCodeSent(true);
+      setDeleteCode('');
+      setMessage(data.message);
+    } catch (requestError) {
+      showError(requestError.message || 'Unable to send the deletion OTP.');
     } finally {
       setBusy('');
     }
@@ -634,7 +673,11 @@ export default function ElectionCard({
           <button
             type="button"
             disabled={busy === 'delete'}
-            onClick={() => setDeleteSetupOpen(true)}
+            onClick={() => {
+              setDeleteCodeSent(false);
+              setDeleteCode('');
+              setDeleteSetupOpen(true);
+            }}
             className="rounded-lg border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-60"
           >
             Delete Setup
@@ -1062,23 +1105,75 @@ export default function ElectionCard({
             >
               <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
                 <h3 id={`delete-election-${election._id}`} className="text-lg font-semibold">
-                  Are you sure you want to delete this election setup?
+                  Confirm election setup deletion
                 </h3>
+                <p className="text-sm text-muted-foreground">
+                  A one-time code will be sent to your signed-in superadmin email.
+                  The code expires after 30 minutes.
+                </p>
+                {error ? (
+                  <p role="alert" className="text-sm text-destructive">{error}</p>
+                ) : null}
+                {deleteCodeSent ? (
+                  <p className="text-sm text-emerald-700 dark:text-emerald-400">
+                    A fresh deletion code was emailed to your signed-in address.
+                  </p>
+                ) : null}
+                {!deleteCodeSent ? (
+                  <button
+                    type="button"
+                    disabled={busy === 'delete-code'}
+                    onClick={requestDeleteCode}
+                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-60"
+                  >
+                    {busy === 'delete-code' ? 'Sending code…' : 'Email me a deletion code'}
+                  </button>
+                ) : (
+                  <>
+                    <label className="block text-sm">
+                      Six-digit email code
+                      <input
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={deleteCode}
+                        onChange={(event) =>
+                          setDeleteCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy === 'delete-code'}
+                        onClick={requestDeleteCode}
+                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-60"
+                      >
+                        {busy === 'delete-code' ? 'Sending code…' : 'Send a new code'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy === 'delete' || deleteCode.length !== 6}
+                        onClick={deleteSetup}
+                        className="rounded-lg bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
+                      >
+                        {busy === 'delete' ? 'Deleting…' : 'Verify code and delete'}
+                      </button>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setDeleteSetupOpen(false)}
+                    onClick={() => {
+                      setDeleteSetupOpen(false);
+                      setDeleteCodeSent(false);
+                      setDeleteCode('');
+                    }}
                     className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
                   >
                     Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy === 'delete'}
-                    onClick={deleteSetup}
-                    className="rounded-lg bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
-                  >
-                    {busy === 'delete' ? 'Deleting…' : 'Delete Setup'}
                   </button>
                 </div>
               </div>
@@ -1144,20 +1239,40 @@ export default function ElectionCard({
         </section>
       ) : null}
 
-      {electionSuperAdmin && canImportVoters ? (
-        <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-          {uploading ? 'Uploading…' : 'Upload voter workbook (.xlsx or .csv)'}
-          <input
-            type="file"
-            accept=".xlsx,.csv"
-            className="sr-only"
-            disabled={uploading}
-            onChange={(event) => {
-              importWorkbook(event.target.files?.[0]);
-              event.target.value = '';
-            }}
-          />
-        </label>
+      {manager && canImportVoters ? (
+        <section className="space-y-3 rounded-xl border border-border bg-background p-4">
+          <div>
+            <h4 className="font-semibold">Voter register</h4>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Download the Excel template, fill in one voter per row, then upload it.
+              Name, Member No, and Branch are required; Email and Phone may be required
+              by the hosting package.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={downloadingVoterTemplate}
+              onClick={downloadVoterTemplate}
+              className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            >
+              {downloadingVoterTemplate ? 'Preparing template…' : 'Download Excel template'}
+            </button>
+            <label className="inline-flex cursor-pointer items-center rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+              {uploading ? 'Uploading…' : 'Upload voter workbook (.xlsx or .csv)'}
+              <input
+                type="file"
+                accept=".xlsx,.csv"
+                className="sr-only"
+                disabled={uploading}
+                onChange={(event) => {
+                  importWorkbook(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </section>
       ) : null}
 
       {turnout ? (

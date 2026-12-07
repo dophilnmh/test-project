@@ -14,6 +14,7 @@ export default async function ElectionManagementPage() {
       branchName={session?.user?.branchName || ''}
       isPlatformOwner={session?.user?.role === 'superadmin'}
       inAdmin
+      view="list"
     />
   );
 }

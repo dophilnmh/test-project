@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, ClipboardList, Mail, ShieldCheck } from 'lucide-react';
 import { Layout } from '@/components/layout/Layout';
 import { priceElectionPackage } from '@/lib/electionPackages';
 
@@ -134,31 +135,86 @@ export default function ElectionRequestPage() {
   if (request) {
     return (
       <Layout>
-        <main className="container mx-auto max-w-2xl px-4 py-16">
-          <section className="space-y-4 rounded-2xl border border-border bg-card p-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-              Request submitted
-            </p>
-            <h1 className="text-2xl font-bold">Your request is pending approval</h1>
-            <p className="text-sm text-muted-foreground">{request.message}</p>
-            <div className="rounded-xl border border-border bg-background p-4 text-sm">
-              <p>Request reference: <code>{request.reference}</code></p>
-              <p className="mt-1">Package: {request.packageName}</p>
-              <p className="mt-1">Starts: {new Date(form.electionStartAt).toLocaleString()}</p>
-              <p className="mt-1">Ends: {new Date(form.electionEndAt).toLocaleString()}</p>
-              <p className="mt-1">Quoted hosting price: KES {request.amount.toLocaleString()}</p>
-              {!request.emailSent ? (
-                <p className="mt-3 break-all text-xs">
-                  Private status token (save securely): <code>{request.accessToken}</code>
-                </p>
-              ) : null}
+        <main className="relative min-h-screen overflow-hidden bg-muted/30 px-4 py-12 sm:px-6">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-primary/10 to-transparent" />
+          <section className="relative mx-auto max-w-3xl overflow-hidden rounded-3xl border border-border bg-card shadow-xl shadow-black/5">
+            <div className="bg-gradient-to-br from-emerald-500/10 via-card to-primary/5 p-7 sm:p-10">
+              <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-8 w-8" />
+              </span>
+              <p className="mt-6 text-xs font-bold uppercase tracking-[0.2em] text-primary">
+                Request submitted
+              </p>
+              <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+                Your request is in review
+              </h1>
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+                {request.message}
+              </p>
             </div>
-            <Link
-              href={`/elections/request/status?id=${request.id}`}
-              className="inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-            >
-              Track request
-            </Link>
+
+            <div className="grid gap-3 border-y border-border bg-background/70 p-5 sm:grid-cols-3 sm:p-6">
+              <div className="rounded-xl border border-border bg-card p-4">
+                <p className="text-xs font-medium text-muted-foreground">Request reference</p>
+                <p className="mt-1 break-all font-mono text-sm font-semibold">{request.reference}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <p className="text-xs font-medium text-muted-foreground">Hosting package</p>
+                <p className="mt-1 font-semibold">{request.packageName}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <p className="text-xs font-medium text-muted-foreground">Quoted hosting price</p>
+                <p className="mt-1 font-semibold">KES {request.amount.toLocaleString()}</p>
+              </div>
+            </div>
+
+            <div className="grid gap-6 p-6 sm:p-8 md:grid-cols-2">
+              <section className="space-y-3">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <ClipboardList className="h-4 w-4 text-primary" />
+                  Election schedule
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Starts: {new Date(form.electionStartAt).toLocaleString()}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Ends: {new Date(form.electionEndAt).toLocaleString()}
+                </p>
+              </section>
+
+              <section className="rounded-2xl border border-primary/15 bg-primary/5 p-4">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <Mail className="h-4 w-4 text-primary" />
+                  What happens next
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                  {request.emailSent
+                    ? `We sent a confirmation and private tracking link to ${form.organizerEmail}.`
+                    : 'Email delivery failed. Save the private tracking token below to check your request.'}
+                  {' '}After approval, account access details will be emailed and an SMS confirmation will be sent.
+                </p>
+                {!request.emailSent ? (
+                  <p className="mt-3 break-all rounded-lg bg-background p-3 text-xs">
+                    Private status token: <code>{request.accessToken}</code>
+                  </p>
+                ) : null}
+              </section>
+            </div>
+
+            <div className="flex flex-col gap-3 border-t border-border bg-background/50 p-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+              <Link
+                href={`/elections/request/status?id=${request.id}`}
+                className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+              >
+                Track request status
+              </Link>
+              <Link
+                href="/elections/request"
+                className="text-center text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                Submit another request
+              </Link>
+            </div>
           </section>
         </main>
       </Layout>
@@ -167,112 +223,187 @@ export default function ElectionRequestPage() {
 
   return (
     <Layout>
-      <main className="container mx-auto max-w-3xl px-4 py-14 md:py-20">
-        <form
-          onSubmit={submitRequest}
-          className="space-y-6 rounded-2xl border border-border bg-card p-6 md:p-8"
-        >
-          <header>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+      <main className="relative min-h-screen overflow-hidden bg-muted/30 px-4 py-10 sm:px-6 lg:py-14">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-gradient-to-b from-primary/10 via-primary/5 to-transparent" />
+        <div className="relative mx-auto grid max-w-6xl gap-8 lg:grid-cols-[0.8fr_1.2fr] lg:items-start">
+          <aside className="rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-7 text-white shadow-xl shadow-blue-950/15 sm:p-9">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-blue-200">
+              <ShieldCheck className="h-6 w-6" />
+            </span>
+            <p className="mt-8 text-xs font-bold uppercase tracking-[0.2em] text-blue-200">
               Election hosting
             </p>
-            <h1 className="mt-2 text-3xl font-bold">Request an election</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Submit your election details for System Owner approval. After approval, sign in to upload your voter workbook and pay the hosting fee.
+            <h1 className="mt-3 text-3xl font-bold leading-tight sm:text-4xl">
+              Request a secure election
+            </h1>
+            <p className="mt-4 text-sm leading-6 text-blue-100/80">
+              Share your election requirements and get a package quote. The System Owner reviews every request before access is activated.
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Already have an account?{' '}
-              <Link
-                href="/login?next=/elections/request"
-                className="font-medium text-primary hover:underline"
-              >
-                Sign in
-              </Link>
-            </p>
-          </header>
 
-          {error ? <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
+            <div className="mt-8 space-y-4">
+              {[
+                ['01', 'Submit your requirements', 'Tell us about your organization, dates, branches and posts.'],
+                ['02', 'Wait for review', 'We will notify you when the System Owner reviews your request.'],
+                ['03', 'Get secure access', 'After approval, sign-in details are emailed and an SMS confirmation is sent.'],
+              ].map(([number, title, description]) => (
+                <div key={number} className="flex gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/20 text-xs font-bold text-blue-200">
+                    {number}
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold">{title}</p>
+                    <p className="mt-1 text-xs leading-5 text-blue-100/70">{description}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
 
-          <section className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium">Election name/title
-              <input required minLength={2} maxLength={120} value={form.electionName} onChange={(event) => setField('electionName', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Organization/cooperative
-              <input required value={form.cooperativeName} onChange={(event) => setField('cooperativeName', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Organizer/contact name
-              <input required value={form.organizerName} onChange={(event) => setField('organizerName', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Organizer email
-              <input required type="email" value={form.organizerEmail} onChange={(event) => setField('organizerEmail', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Organizer phone
-              <input required type="tel" value={form.organizerPhone} onChange={(event) => setField('organizerPhone', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Organization name
-              <input value={form.organizerOrganization} onChange={(event) => setField('organizerOrganization', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Election category/type
-              <select required value={form.electionCategory} onChange={(event) => { setField('electionCategory', event.target.value); setField('packageId', ''); }} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2">
-                <option value="">Select category</option>
-                {categories.map((category) => <option key={category} value={category}>{category.replaceAll('-', ' ')}</option>)}
-              </select>
-            </label>
-            <label className="text-sm font-medium">Election start date and time
-              <input required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Election end date and time
-              <input required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Expected candidates
-              <input required type="number" min="1" value={form.expectedCandidateCount} onChange={(event) => setField('expectedCandidateCount', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Expected voters
-              <input required type="number" min="1" value={form.expectedVoterCount} onChange={(event) => setField('expectedVoterCount', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-          </section>
-
-          <section className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium">Branches (one per line)
-              <textarea required rows={4} value={form.branches} onChange={(event) => setField('branches', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium">Posts (one per line, in voting order)
-              <textarea required rows={4} value={form.posts} onChange={(event) => setField('posts', event.target.value)} className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
-            </label>
-          </section>
-
-          <section className="rounded-xl border border-border bg-background p-4">
-            <label className="text-sm font-semibold">Hosting package
-              <select required value={form.packageId} onChange={(event) => setField('packageId', event.target.value)} disabled={loadingPackages} className="mt-1 w-full rounded-lg border border-input bg-card px-3 py-2">
-                <option value="">{loadingPackages ? 'Loading packages…' : 'Select a package'}</option>
-                {matchingPackages.map((item) => (
-                  <option key={item._id} value={item._id}>
-                    {item.name} · up to {item.candidateLimit} candidates / {item.voterLimit} voters
-                  </option>
-                ))}
-              </select>
-            </label>
-            {selectedPackage ? (
-              <div className="mt-3 text-sm">
-                <p>Base price: KES {Number(selectedPackage.basePrice).toLocaleString()}</p>
-                <p>Candidate rate: KES {Number(selectedPackage.candidateUnitPrice).toLocaleString()} each · voter rate: KES {Number(selectedPackage.voterUnitPrice).toLocaleString()} each</p>
-                <p className="mt-2 text-lg font-bold text-primary">
-                  Estimated package price: KES {Number(quotedAmount || 0).toLocaleString()}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  This quote will be fixed on submission and will not change if package pricing changes later.
+            <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4">
+              <div className="flex items-start gap-3">
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-blue-200" />
+                <p className="text-xs leading-5 text-blue-100/80">
+                  Already have an account?{' '}
+                  <Link
+                    href="/login?next=/elections/request"
+                    className="font-semibold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white"
+                  >
+                    Sign in
+                  </Link>
                 </p>
               </div>
-            ) : null}
-            {!loadingPackages && packages.length === 0 ? (
-              <p className="mt-2 text-sm text-destructive">No hosting packages are currently available.</p>
-            ) : null}
-          </section>
+            </div>
+          </aside>
 
-          <button type="submit" disabled={submitting || loadingPackages || !matchingPackages.length} className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-            {submitting ? 'Submitting request…' : 'Submit election request'}
-          </button>
-        </form>
+          <form
+            onSubmit={submitRequest}
+            className="space-y-6 rounded-3xl border border-border bg-card p-5 shadow-xl shadow-black/5 sm:p-8"
+          >
+            <header className="border-b border-border pb-5">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">
+                Hosting application
+              </p>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+                Election details
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Complete the details below to submit your request for approval.
+              </p>
+            </header>
+
+            {error ? (
+              <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+
+            <section className="space-y-4">
+              <h3 className="text-sm font-semibold">Organizer and organization</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-medium">Organizer/contact name
+                  <input required value={form.organizerName} onChange={(event) => setField('organizerName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Organizer email
+                  <input required type="email" value={form.organizerEmail} onChange={(event) => setField('organizerEmail', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Organizer phone
+                  <input required type="tel" value={form.organizerPhone} onChange={(event) => setField('organizerPhone', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Organization name
+                  <input required value={form.cooperativeName} onChange={(event) => setField('cooperativeName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium sm:col-span-2">Organization display name <span className="font-normal text-muted-foreground">(optional)</span>
+                  <input value={form.organizerOrganization} onChange={(event) => setField('organizerOrganization', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+              </div>
+            </section>
+
+            <section className="space-y-4 border-t border-border pt-5">
+              <h3 className="text-sm font-semibold">Election schedule and capacity</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-medium">Election name/title
+                  <input required minLength={2} maxLength={120} value={form.electionName} onChange={(event) => setField('electionName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Election category/type
+                  <select required value={form.electionCategory} onChange={(event) => { setField('electionCategory', event.target.value); setField('packageId', ''); }} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
+                    <option value="">Select category</option>
+                    {categories.map((category) => <option key={category} value={category}>{category.replaceAll('-', ' ')}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium">Start date and time
+                  <input required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">End date and time
+                  <input required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Expected candidates
+                  <input required type="number" min="1" value={form.expectedCandidateCount} onChange={(event) => setField('expectedCandidateCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Expected voters
+                  <input required type="number" min="1" value={form.expectedVoterCount} onChange={(event) => setField('expectedVoterCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+              </div>
+            </section>
+
+            <section className="space-y-4 border-t border-border pt-5">
+              <h3 className="text-sm font-semibold">Branches and voting posts</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block text-sm font-medium">Branches <span className="font-normal text-muted-foreground">(one per line)</span>
+                  <textarea required rows={4} value={form.branches} onChange={(event) => setField('branches', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+                <label className="block text-sm font-medium">Posts <span className="font-normal text-muted-foreground">(one per line, in voting order)</span>
+                  <textarea required rows={4} value={form.posts} onChange={(event) => setField('posts', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                </label>
+              </div>
+            </section>
+
+            <section className="space-y-4 border-t border-border pt-5">
+              <h3 className="text-sm font-semibold">Choose a hosting package</h3>
+              <label className="block text-sm font-medium">Hosting package
+                <select required value={form.packageId} onChange={(event) => setField('packageId', event.target.value)} disabled={loadingPackages} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
+                  <option value="">{loadingPackages ? 'Loading packages…' : 'Select a package'}</option>
+                  {matchingPackages.map((item) => (
+                    <option key={item._id} value={item._id}>
+                      {item.name} · up to {item.candidateLimit} candidates / {item.voterLimit} voters
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {selectedPackage ? (
+                <div className="grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-3">
+                  <p className="text-sm text-muted-foreground">
+                    Base price <strong className="mt-1 block text-foreground">KES {Number(selectedPackage.basePrice).toLocaleString()}</strong>
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Candidate / voter rate <strong className="mt-1 block text-foreground">KES {Number(selectedPackage.candidateUnitPrice).toLocaleString()} / {Number(selectedPackage.voterUnitPrice).toLocaleString()}</strong>
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Estimated total <strong className="mt-1 block text-lg text-primary">KES {Number(quotedAmount || 0).toLocaleString()}</strong>
+                  </p>
+                  <p className="text-xs text-muted-foreground sm:col-span-3">
+                    This quote is fixed when you submit and will not change if package pricing changes later.
+                  </p>
+                </div>
+              ) : null}
+              {!loadingPackages && packages.length === 0 ? (
+                <p className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">No hosting packages are currently available.</p>
+              ) : null}
+            </section>
+
+            <div className="border-t border-border pt-5">
+              <button
+                type="submit"
+                disabled={submitting || loadingPackages || !matchingPackages.length}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ClipboardList className="h-4 w-4" />
+                {submitting ? 'Submitting request…' : 'Submit election request'}
+              </button>
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                Your request is reviewed before election access is activated.
+              </p>
+            </div>
+          </form>
+        </div>
       </main>
     </Layout>
   );

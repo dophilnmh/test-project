@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import { auth } from '@/app/auth';
@@ -5,6 +6,7 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import ElectionVote from '@/app/models/ElectionVote';
+import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
 import Organizer from '@/app/models/Organizer';
 import User from '@/app/models/User';
 import {
@@ -14,6 +16,10 @@ import {
   normalizeEmail,
   normalizeElectionPayload,
 } from '@/lib/elections';
+
+function hashCode(code) {
+  return createHash('sha256').update(String(code)).digest('hex');
+}
 
 function branchElectionSummary(election, user) {
   if (!isBranchUser(user)) return election;
@@ -173,7 +179,7 @@ export async function PATCH(req, { params }) {
   }
 }
 
-export async function DELETE(_, { params }) {
+export async function DELETE(req, { params }) {
   try {
     const session = await auth();
     if (!session?.user?.email || !isPlatformOwner(session.user)) {
@@ -194,10 +200,20 @@ export async function DELETE(_, { params }) {
       );
     }
 
+    const body = await req.json().catch(() => ({}));
+    const otp = String(body?.otp || '').trim();
+    if (!/^\d{6}$/.test(otp)) {
+      return NextResponse.json(
+        { success: false, message: 'Enter the six-digit OTP sent to your email.' },
+        { status: 400 }
+      );
+    }
+
     await connect();
+    const email = normalizeEmail(session.user.email);
     const election = await Election.findOne({
       _id: id,
-      createdByEmail: normalizeEmail(session.user.email),
+      createdByEmail: email,
       status: { $in: ['draft', 'rejected'] },
     });
     if (!election) {
@@ -223,9 +239,63 @@ export async function DELETE(_, { params }) {
       );
     }
 
+    const otpRecord = await ElectionDeleteOtp.findOne({
+      electionId: id,
+      email,
+      usedAt: null,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!otpRecord || otpRecord.attempts >= 5) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid, expired, or locked OTP. Request a new code.' },
+        { status: 400 }
+      );
+    }
+    if (otpRecord.codeHash !== hashCode(otp)) {
+      const attemptedOtp = await ElectionDeleteOtp.findOneAndUpdate(
+        { _id: otpRecord._id, usedAt: null, attempts: { $lt: 5 } },
+        { $inc: { attempts: 1 } },
+        { new: true }
+      );
+      const attempts = attemptedOtp?.attempts ?? 5;
+      if (attemptedOtp && attempts >= 5) {
+        await ElectionDeleteOtp.updateOne(
+          { _id: attemptedOtp._id, usedAt: null },
+          { $set: { usedAt: new Date() } }
+        );
+      }
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            attempts >= 5
+              ? 'Too many incorrect OTP attempts. Request a new code.'
+              : 'Invalid or expired OTP.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const claimedOtp = await ElectionDeleteOtp.findOneAndUpdate(
+      {
+        _id: otpRecord._id,
+        usedAt: null,
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: 5 },
+      },
+      { $set: { usedAt: new Date() } },
+      { new: true }
+    );
+    if (!claimedOtp) {
+      return NextResponse.json(
+        { success: false, message: 'This OTP has expired or has already been used.' },
+        { status: 400 }
+      );
+    }
+
     const deletedElection = await Election.findOneAndDelete({
       _id: election._id,
-      createdByEmail: normalizeEmail(session.user.email),
+      createdByEmail: email,
       status: { $in: ['draft', 'rejected'] },
       votingStatus: 'closed',
       openedAt: null,
@@ -250,7 +320,7 @@ export async function DELETE(_, { params }) {
 
     return NextResponse.json({
       success: true,
-      message: 'Election setup deleted.',
+      message: 'Election setup deleted after OTP verification.',
     });
   } catch (error) {
     return NextResponse.json(

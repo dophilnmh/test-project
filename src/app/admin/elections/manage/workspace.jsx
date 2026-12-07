@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import ElectionCard from '@/app/elections/election-card';
+import ElectionResultsPanel from './results-panel';
 import {
   duplicatePostsMessage,
   findDuplicatePostNames,
@@ -116,7 +118,10 @@ export default function ElectionWorkspace({
   branchName,
   isPlatformOwner,
   inAdmin = false,
+  view = 'all',
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [elections, setElections] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState('');
@@ -127,6 +132,13 @@ export default function ElectionWorkspace({
   const [feedback, setFeedback] = useState('');
   const [issuedCodes, setIssuedCodes] = useState({});
   const [issuedCredential, setIssuedCredential] = useState(null);
+  const [editLoaded, setEditLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState('queue');
+  const [electionSearch, setElectionSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const editId = searchParams.get('edit') || '';
+  const showSetup = view !== 'list' && isPlatformOwner;
+  const showElections = view !== 'setup';
   const duplicatePosts = findDuplicatePostNames(
     postNamesFromText(form.postsText)
   );
@@ -148,6 +160,21 @@ export default function ElectionWorkspace({
   useEffect(() => {
     loadElections();
   }, [loadElections]);
+
+  useEffect(() => {
+    if (!editId || loading || editLoaded || error) return;
+    const election = elections.find(
+      (item) => String(item._id) === String(editId)
+    );
+    if (!election) {
+      setError('The election to edit could not be found.');
+      setEditLoaded(true);
+      return;
+    }
+    setForm(toForm(election));
+    setEditingId(String(election._id));
+    setEditLoaded(true);
+  }, [editId, editLoaded, elections, error, loading]);
 
   const setField = (field, value) =>
     setForm((previous) => ({ ...previous, [field]: value }));
@@ -176,6 +203,9 @@ export default function ElectionWorkspace({
         }
       );
       const data = await readResponse(response);
+      if (editingId) {
+        router.replace('/admin/elections/manage/create');
+      }
       if (data.newAccountCreated) {
         setIssuedCredential({
           email: data.election.electionSuperAdminEmail,
@@ -259,21 +289,24 @@ export default function ElectionWorkspace({
     }
   };
 
-  const deleteElection = async (electionId) => {
+  const deleteElection = async (electionId, otp) => {
     setBusyId(electionId);
     setError('');
     setFeedback('');
     try {
       const response = await fetch(`/api/elections/${electionId}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otp }),
       });
       const data = await readResponse(response);
       setFeedback(data.message);
       await loadElections();
       return true;
     } catch (deleteError) {
-      setError(deleteError.message || 'Unable to delete election setup.');
-      return false;
+      const message = deleteError.message || 'Unable to delete election setup.';
+      setError(message);
+      throw new Error(message);
     } finally {
       setBusyId('');
     }
@@ -289,10 +322,9 @@ export default function ElectionWorkspace({
   };
 
   const editElection = (election) => {
-    setForm(toForm(election));
-    setEditingId(election._id);
-    setError('');
-    setFeedback('');
+    router.push(
+      `/admin/elections/manage/create?edit=${encodeURIComponent(election._id)}`
+    );
   };
 
   const currentUser = {
@@ -308,6 +340,21 @@ export default function ElectionWorkspace({
   const pendingCount = elections.filter(
     (election) => election.status === 'pending_approval'
   ).length;
+  const normalizedSearch = electionSearch.trim().toLowerCase();
+  const visibleElections = elections.filter((election) => {
+    const matchesStatus =
+      statusFilter === 'all' || election.status === statusFilter;
+    const matchesSearch =
+      !normalizedSearch ||
+      [
+        election.electionName,
+        election.cooperativeName,
+        election.electionSuperAdminEmail,
+      ].some((value) =>
+        String(value || '').toLowerCase().includes(normalizedSearch)
+      );
+    return matchesStatus && matchesSearch;
+  });
 
   return (
     <>
@@ -316,11 +363,11 @@ export default function ElectionWorkspace({
         <div className="mx-auto max-w-6xl space-y-8">
           <header className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-sm sm:p-8">
             <Link
-              href="/"
+              href={showSetup ? '/admin/elections/manage' : '/'}
               className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
             >
               <ArrowLeft className="h-4 w-4" />
-              Back to NimblyPolls
+              {showSetup ? 'Back to election workspace' : 'Back to NimblyPolls'}
             </Link>
             <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -328,12 +375,16 @@ export default function ElectionWorkspace({
                   Secure election governance
                 </p>
                 <h1 className="mt-2 text-3xl font-bold sm:text-4xl">
-                  Election Management System
+                  {showSetup
+                    ? editingId
+                      ? 'Edit Election'
+                      : 'Create Election'
+                    : 'Election Management System'}
                 </h1>
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-                  Configure elections, assign trusted operators, provision scoped
-                  branch accounts, and run a secret ballot with results locked
-                  until close for the Election Super Admin.
+                  {showSetup
+                    ? 'Set up the election, assign its Election Super Admin, and configure branches and posts.'
+                    : 'Review election requests, manage election setup, and run secret ballots with results locked until close.'}
                 </p>
               </div>
               <button
@@ -351,6 +402,15 @@ export default function ElectionWorkspace({
                 >
                   Hosting administration
                 </Link>
+              ) : null}
+              {isPlatformOwner && showElections ? (
+                  <Link
+                    href="/admin/elections/manage/create"
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Create election
+                  </Link>
               ) : null}
             </div>
           </header>
@@ -398,8 +458,14 @@ export default function ElectionWorkspace({
             </section>
           ) : null}
 
-          <div className="grid gap-8 xl:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]">
-            {isPlatformOwner ? (
+          <div
+            className={
+              showSetup && showElections
+                ? 'grid gap-8 xl:grid-cols-[minmax(0,1.1fr)_minmax(20rem,0.9fr)]'
+                : 'space-y-8'
+            }
+          >
+            {showSetup ? (
               <section className="rounded-2xl border border-border bg-card p-5 sm:p-7">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -570,15 +636,77 @@ export default function ElectionWorkspace({
               </section>
             ) : null}
 
-            <section className="space-y-4">
+            {showElections ? (
+              <div className="space-y-5">
+                {isPlatformOwner ? (
+                  <div
+                    role="tablist"
+                    aria-label="Election management views"
+                    className="flex flex-wrap gap-2 rounded-2xl border border-border bg-muted/40 p-2"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      id="election-queue-tab"
+                      aria-selected={activeTab === 'queue'}
+                      aria-controls="election-queue-panel"
+                      onClick={() => setActiveTab('queue')}
+                      className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                        activeTab === 'queue'
+                          ? 'bg-card text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      All elections
+                      <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
+                        {elections.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      id="election-results-tab"
+                      aria-selected={activeTab === 'results'}
+                      aria-controls="election-results-panel"
+                      onClick={() => setActiveTab('results')}
+                      className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                        activeTab === 'results'
+                          ? 'bg-card text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Results visualization
+                    </button>
+                  </div>
+                ) : null}
+
+                {isPlatformOwner && activeTab === 'results' ? (
+                  <div
+                    id="election-results-panel"
+                    role="tabpanel"
+                    aria-labelledby="election-results-tab"
+                    tabIndex={0}
+                  >
+                    <ElectionResultsPanel elections={elections} />
+                  </div>
+                ) : (
+                  <section
+                    id={isPlatformOwner ? 'election-queue-panel' : undefined}
+                    role={isPlatformOwner ? 'tabpanel' : undefined}
+                    aria-labelledby={
+                      isPlatformOwner ? 'election-queue-tab' : undefined
+                    }
+                    tabIndex={isPlatformOwner ? 0 : undefined}
+                    className="space-y-4"
+                  >
               <div className="flex items-end justify-between gap-3">
                 <div>
                   <h2 className="text-xl font-semibold">
-                    {isPlatformOwner ? 'Election review queue' : 'Your election workspace'}
+                    {isPlatformOwner ? 'All created elections' : 'Your election workspace'}
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {isPlatformOwner
-                      ? `${pendingCount} election${pendingCount === 1 ? '' : 's'} pending Platform Owner review`
+                      ? `${elections.length} total · ${pendingCount} pending Platform Owner review. Draft or rejected setups can be edited or deleted; active election records remain protected.`
                       : 'Only elections assigned to your account are shown'}
                   </p>
                 </div>
@@ -590,6 +718,40 @@ export default function ElectionWorkspace({
                 ) : null}
               </div>
 
+              {isPlatformOwner ? (
+                <div className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_14rem_auto] sm:items-end">
+                  <label className="block text-sm font-medium">
+                    Search elections
+                    <input
+                      type="search"
+                      value={electionSearch}
+                      onChange={(event) => setElectionSearch(event.target.value)}
+                      placeholder="Name, cooperative, or election admin"
+                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-normal"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Status
+                    <select
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value)}
+                      className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-normal"
+                    >
+                      <option value="all">All statuses</option>
+                      <option value="draft">Draft</option>
+                      <option value="pending_approval">Pending approval</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                      <option value="activated">Activated</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                  </label>
+                  <p className="text-sm text-muted-foreground">
+                    Showing {visibleElections.length} of {elections.length}
+                  </p>
+                </div>
+              ) : null}
+
               {loading ? (
                 <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">
                   Loading elections…
@@ -598,8 +760,12 @@ export default function ElectionWorkspace({
                 <div className="rounded-xl border border-dashed border-border bg-card/60 p-6 text-sm text-muted-foreground">
                   No elections are available for this account yet.
                 </div>
+              ) : visibleElections.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-card/60 p-6 text-sm text-muted-foreground">
+                  No elections match the selected search and status.
+                </div>
               ) : (
-                elections.map((election) => (
+                visibleElections.map((election) => (
                   <ElectionCard
                     key={election._id}
                     election={election}
@@ -615,7 +781,10 @@ export default function ElectionWorkspace({
                   />
                 ))
               )}
-            </section>
+                  </section>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       </main>

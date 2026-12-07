@@ -6,7 +6,7 @@ import Election from '@/app/models/Election';
 import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import {
-  isElectionSuperAdmin,
+  canManageElection,
   normalizeEmail,
 } from '@/lib/elections';
 import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccounts';
@@ -76,7 +76,7 @@ export async function POST(req, { params }) {
         { status: 404 }
       );
     }
-    if (!isElectionSuperAdmin(session.user, election)) {
+    if (!canManageElection(session.user, election)) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage this election.' },
         { status: 403 }
