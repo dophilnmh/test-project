@@ -18,8 +18,9 @@ const INITIAL_FORM = {
   electionEndAt: '',
   expectedCandidateCount: '',
   expectedVoterCount: '',
+  expectedPostCount: '',
   branches: '',
-  posts: '',
+  posts: [],
   packageId: '',
 };
 
@@ -36,6 +37,7 @@ export default function ElectionRequestPage() {
   const [loadingPackages, setLoadingPackages] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [request, setRequest] = useState(null);
 
   useEffect(() => {
@@ -84,14 +86,63 @@ export default function ElectionRequestPage() {
         form.expectedVoterCount
       )
     : null;
+  const expectedPostCount = Number(form.expectedPostCount);
+  const postInputCount =
+    Number.isInteger(expectedPostCount) &&
+    expectedPostCount > 0 &&
+    expectedPostCount <= 100
+      ? expectedPostCount
+      : 0;
+  const enteredPostCount = form.posts
+    .slice(0, postInputCount)
+    .filter((name) => name.trim()).length;
+  const remainingPostCount = postInputCount - enteredPostCount;
 
-  const setField = (field, value) =>
+  const setField = (field, value) => {
     setForm((previous) => ({ ...previous, [field]: value }));
+    setFieldErrors((previous) => {
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+  };
+  const setExpectedPostCount = (value) => {
+    setField('expectedPostCount', value);
+    setFieldErrors((previous) => {
+      if (!previous.posts) return previous;
+      const next = { ...previous };
+      delete next.posts;
+      return next;
+    });
+  };
+  const setPostName = (index, value) => {
+    const posts = [...form.posts];
+    posts[index] = value;
+    setField('posts', posts);
+  };
+  const fieldError = (field) =>
+    fieldErrors[field] ? (
+      <span
+        id={`field-error-${field}`}
+        role="alert"
+        className="mt-1.5 block text-xs font-medium text-destructive"
+      >
+        {fieldErrors[field]}
+      </span>
+    ) : null;
+  const fieldAttributes = (field) => ({
+    'aria-invalid': Boolean(fieldErrors[field]),
+    'aria-describedby': fieldErrors[field]
+      ? `field-error-${field}`
+      : undefined,
+  });
 
   const submitRequest = async (event) => {
     event.preventDefault();
     setSubmitting(true);
     setError('');
+    setFieldErrors({});
     try {
       const response = await fetch('/api/elections/request', {
         method: 'POST',
@@ -109,12 +160,20 @@ export default function ElectionRequestPage() {
             : '',
           expectedCandidateCount: Number(form.expectedCandidateCount),
           expectedVoterCount: Number(form.expectedVoterCount),
+          expectedPostCount: Number(form.expectedPostCount),
           branches: splitLines(form.branches),
-          posts: splitLines(form.posts),
+          posts: form.posts
+            .slice(0, Number(form.expectedPostCount))
+            .map((post) => post.trim())
+            .filter(Boolean),
         }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
+        if (data.fieldErrors && Object.keys(data.fieldErrors).length) {
+          setFieldErrors(data.fieldErrors);
+          return;
+        }
         throw new Error(data.message || 'Unable to submit election request.');
       }
       sessionStorage.setItem(
@@ -300,16 +359,20 @@ export default function ElectionRequestPage() {
               <h3 className="text-sm font-semibold">Organizer and organization</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-sm font-medium">Organizer/contact name
-                  <input required value={form.organizerName} onChange={(event) => setField('organizerName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('organizerName')} required value={form.organizerName} onChange={(event) => setField('organizerName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('organizerName')}
                 </label>
                 <label className="block text-sm font-medium">Organizer email
-                  <input required type="email" value={form.organizerEmail} onChange={(event) => setField('organizerEmail', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('organizerEmail')} required type="email" value={form.organizerEmail} onChange={(event) => setField('organizerEmail', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('organizerEmail')}
                 </label>
                 <label className="block text-sm font-medium">Organizer phone
-                  <input required type="tel" value={form.organizerPhone} onChange={(event) => setField('organizerPhone', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('organizerPhone')} required type="tel" maxLength={32} value={form.organizerPhone} onChange={(event) => setField('organizerPhone', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('organizerPhone')}
                 </label>
                 <label className="block text-sm font-medium">Organization name
-                  <input required value={form.cooperativeName} onChange={(event) => setField('cooperativeName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('cooperativeName')} required value={form.cooperativeName} onChange={(event) => setField('cooperativeName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('cooperativeName')}
                 </label>
                 <label className="block text-sm font-medium sm:col-span-2">Organization display name <span className="font-normal text-muted-foreground">(optional)</span>
                   <input value={form.organizerOrganization} onChange={(event) => setField('organizerOrganization', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
@@ -321,25 +384,34 @@ export default function ElectionRequestPage() {
               <h3 className="text-sm font-semibold">Election schedule and capacity</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-sm font-medium">Election name/title
-                  <input required minLength={2} maxLength={120} value={form.electionName} onChange={(event) => setField('electionName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('electionName')} required minLength={2} maxLength={120} value={form.electionName} onChange={(event) => setField('electionName', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('electionName')}
                 </label>
                 <label className="block text-sm font-medium">Election category/type
-                  <select required value={form.electionCategory} onChange={(event) => { setField('electionCategory', event.target.value); setField('packageId', ''); }} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
+                  <select {...fieldAttributes('electionCategory')} required value={form.electionCategory} onChange={(event) => { setField('electionCategory', event.target.value); setField('packageId', ''); }} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
                     <option value="">Select category</option>
                     {categories.map((category) => <option key={category} value={category}>{category.replaceAll('-', ' ')}</option>)}
                   </select>
+                  {fieldError('electionCategory')}
                 </label>
                 <label className="block text-sm font-medium">Start date and time
-                  <input required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('electionStartAt')} required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('electionStartAt')}
                 </label>
                 <label className="block text-sm font-medium">End date and time
-                  <input required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('electionEndAt')} required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('electionEndAt')}
                 </label>
-                <label className="block text-sm font-medium">Expected candidates
-                  <input required type="number" min="1" value={form.expectedCandidateCount} onChange={(event) => setField('expectedCandidateCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                <label className="block text-sm font-medium">Expected candidates (total across posts)
+                  <input {...fieldAttributes('expectedCandidateCount')} required type="number" min="1" value={form.expectedCandidateCount} onChange={(event) => setField('expectedCandidateCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    This estimate is separate from the number of posts below.
+                  </span>
+                  {fieldError('expectedCandidateCount')}
                 </label>
                 <label className="block text-sm font-medium">Expected voters
-                  <input required type="number" min="1" value={form.expectedVoterCount} onChange={(event) => setField('expectedVoterCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <input {...fieldAttributes('expectedVoterCount')} required type="number" min="1" value={form.expectedVoterCount} onChange={(event) => setField('expectedVoterCount', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  {fieldError('expectedVoterCount')}
                 </label>
               </div>
             </section>
@@ -347,19 +419,55 @@ export default function ElectionRequestPage() {
             <section className="space-y-4 border-t border-border pt-5">
               <h3 className="text-sm font-semibold">Branches and voting posts</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-sm font-medium">Branches <span className="font-normal text-muted-foreground">(one per line)</span>
-                  <textarea required rows={4} value={form.branches} onChange={(event) => setField('branches', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                <label className="block text-sm font-medium">Branches <span className="font-normal text-muted-foreground">(optional; one per line)</span>
+                  <textarea {...fieldAttributes('branches')} rows={4} value={form.branches} onChange={(event) => setField('branches', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    Leave this blank if the election does not use branches.
+                  </span>
+                  {fieldError('branches')}
                 </label>
-                <label className="block text-sm font-medium">Posts <span className="font-normal text-muted-foreground">(one per line, in voting order)</span>
-                  <textarea required rows={4} value={form.posts} onChange={(event) => setField('posts', event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                <label className="block text-sm font-medium">Number of posts
+                  <input {...fieldAttributes('expectedPostCount')} required type="number" min="1" max="100" value={form.expectedPostCount} onChange={(event) => setExpectedPostCount(event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
+                  <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                    Choose how many positions voters will vote for, up to 100.
+                  </span>
+                  {fieldError('expectedPostCount')}
                 </label>
+              </div>
+              <div className="space-y-3 rounded-2xl border border-border bg-background p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold">Post names</h4>
+                  <p aria-live="polite" className="text-xs font-medium text-muted-foreground">
+                    {postInputCount
+                      ? `${enteredPostCount} of ${postInputCount} entered · ${remainingPostCount} remaining`
+                      : 'Enter the number of posts to create the name fields.'}
+                  </p>
+                </div>
+                {postInputCount ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {Array.from({ length: postInputCount }, (_, index) => (
+                      <label key={index} className="block text-sm font-medium">
+                        Post {index + 1}
+                        <input
+                          {...fieldAttributes('posts')}
+                          required
+                          value={form.posts[index] || ''}
+                          onChange={(event) => setPostName(index, event.target.value)}
+                          placeholder={`Enter post ${index + 1} name`}
+                          className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+                {fieldError('posts')}
               </div>
             </section>
 
             <section className="space-y-4 border-t border-border pt-5">
               <h3 className="text-sm font-semibold">Choose a hosting package</h3>
               <label className="block text-sm font-medium">Hosting package
-                <select required value={form.packageId} onChange={(event) => setField('packageId', event.target.value)} disabled={loadingPackages} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
+                <select {...fieldAttributes('packageId')} required value={form.packageId} onChange={(event) => setField('packageId', event.target.value)} disabled={loadingPackages} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15">
                   <option value="">{loadingPackages ? 'Loading packages…' : 'Select a package'}</option>
                   {matchingPackages.map((item) => (
                     <option key={item._id} value={item._id}>
@@ -367,6 +475,7 @@ export default function ElectionRequestPage() {
                     </option>
                   ))}
                 </select>
+                {fieldError('packageId')}
               </label>
               {selectedPackage ? (
                 <div className="grid gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:grid-cols-3">
