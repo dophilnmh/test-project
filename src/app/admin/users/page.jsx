@@ -63,6 +63,7 @@ export default function AdminUsersPage() {
   const [feedback, setFeedback] = useState('');
   const [actingId, setActingId] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -70,7 +71,7 @@ export default function AdminUsersPage() {
   const [loginFilter, setLoginFilter] = useState('all');
   const [pagination, setPagination] = useState({
     page: 1,
-    pageSize: 25,
+    pageSize: 20,
     total: 0,
     totalPages: 1,
   });
@@ -88,7 +89,10 @@ export default function AdminUsersPage() {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ page: String(requestedPage) });
+      const params = new URLSearchParams({
+        page: String(requestedPage),
+        pageSize: String(pageSize),
+      });
       if (search) params.set('q', search);
       if (roleFilter !== 'all') params.set('role', roleFilter);
       if (statusFilter !== 'all') params.set('status', statusFilter);
@@ -104,7 +108,7 @@ export default function AdminUsersPage() {
       setUsers(Array.isArray(data.users) ? data.users : []);
       setPagination(data.pagination || {
         page: requestedPage,
-        pageSize: 25,
+        pageSize,
         total: data.users?.length || 0,
         totalPages: 1,
       });
@@ -116,7 +120,7 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [loginFilter, roleFilter, search, statusFilter]);
+  }, [loginFilter, pageSize, roleFilter, search, statusFilter]);
 
   useEffect(() => {
     loadUsers(page);
@@ -531,30 +535,49 @@ export default function AdminUsersPage() {
                 )} of ${pagination.total}`
               : 'No users to display'}
           </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-              disabled={loading || page <= 1}
-              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
-            >
-              Previous
-            </button>
-            <span className="text-sm text-muted-foreground">
-              Page {page} of {pagination.totalPages}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setPage((current) =>
-                  Math.min(pagination.totalPages, current + 1)
-                )
-              }
-              disabled={loading || page >= pagination.totalPages}
-              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
-            >
-              Next
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              Rows per page
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setPage(1);
+                }}
+                className="rounded-lg border border-input bg-background px-2 py-1.5 text-foreground"
+              >
+                {[10, 15, 20, 50].map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={loading || page <= 1}
+                className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+              >
+                Previous
+              </button>
+              <span className="text-sm text-muted-foreground">
+                Page {page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setPage((current) =>
+                    Math.min(pagination.totalPages, current + 1)
+                  )
+                }
+                disabled={loading || page >= pagination.totalPages}
+                className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
       </section>

@@ -10,6 +10,7 @@ import { sendMailSafe } from '@/lib/mailer';
 import { writeActivity } from '@/lib/activityLog';
 
 const ALLOWED_ROLES = ['admin', 'finance', 'superadmin'];
+const ALLOWED_PAGE_SIZES = [10, 15, 20, 50];
 
 function ensureSuperadmin(session) {
   return String(session?.user?.role || '').toLowerCase() === 'superadmin';
@@ -54,6 +55,15 @@ export async function GET(req) {
     const requestedPageNumber = Number.isFinite(requestedPage)
       ? Math.max(1, requestedPage)
       : 1;
+    const requestedPageSize = Number(
+      url.searchParams.get('pageSize') || '20'
+    );
+    if (!ALLOWED_PAGE_SIZES.includes(requestedPageSize)) {
+      return NextResponse.json(
+        { success: false, message: 'Page size must be 10, 15, 20, or 50.' },
+        { status: 400 }
+      );
+    }
     const search = String(url.searchParams.get('q') || '').trim().slice(0, 100);
     const role = String(url.searchParams.get('role') || 'all')
       .trim()
@@ -117,7 +127,7 @@ export async function GET(req) {
       }
     }
 
-    const pageSize = 25;
+    const pageSize = requestedPageSize;
     const total = await User.countDocuments(filter);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(requestedPageNumber, totalPages);
