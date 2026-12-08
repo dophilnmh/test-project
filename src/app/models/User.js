@@ -178,6 +178,16 @@ const userSchema = new Schema(
       type: Date,
       default: Date.now,
     },
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+    lastLoginLocation: {
+      type: String,
+      trim: true,
+      maxlength: 240,
+      default: '',
+    },
     membershipNumber: {
       type: String,
       required: false,

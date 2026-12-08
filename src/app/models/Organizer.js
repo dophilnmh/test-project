@@ -64,6 +64,8 @@ const organizerSchema = new Schema(
       default: [],
     },
     status: { type: String, default: 'active' },
+    lastLoginAt: { type: Date, default: null },
+    lastLoginLocation: { type: String, trim: true, maxlength: 240, default: '' },
     settings: {
       ticketTypes: {
         type: [organizerTicketTypeSchema],

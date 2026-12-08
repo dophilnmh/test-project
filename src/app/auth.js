@@ -7,6 +7,7 @@ import User from './models/User';
 import Organizer from './models/Organizer';
 import Election from './models/Election';
 import ElectionAuditLog from './models/ElectionAuditLog';
+import { getLoginLocation } from '@/lib/loginLocation';
 
 const SESSION_MAX_AGE = 30 * 60;
 
@@ -85,13 +86,15 @@ export const { auth, handlers } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
 
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) {
           return null;
         }
 
         await connect();
 
+        const lastLoginAt = new Date();
+        const lastLoginLocation = getLoginLocation(request?.headers);
         const identifier = String(credentials.email).trim();
         const normalizedEmail = identifier.toLowerCase();
         const user = await User.findOne({
@@ -150,12 +153,17 @@ export const { auth, handlers } = NextAuth({
             return null;
           }
 
-          if (user.failedLoginAttempts || user.loginLockedUntil) {
-            await User.updateOne(
-              { _id: user._id },
-              { $set: { failedLoginAttempts: 0, loginLockedUntil: null } }
-            );
-          }
+          await User.updateOne(
+            { _id: user._id },
+            {
+              $set: {
+                failedLoginAttempts: 0,
+                loginLockedUntil: null,
+                lastLoginAt,
+                lastLoginLocation,
+              },
+            }
+          );
 
           await auditElectionAuthentication(
             user,
@@ -215,6 +223,14 @@ export const { auth, handlers } = NextAuth({
           'account_login',
           identifier,
           ''
+        );
+        await Organizer.updateOne(
+          { _id: organizer._id },
+          { $set: { lastLoginAt, lastLoginLocation } }
+        );
+        await User.updateOne(
+          { email: normalizedEmail, role: 'organizer' },
+          { $set: { lastLoginAt, lastLoginLocation } }
         );
         return {
           id: organizer._id.toString(),

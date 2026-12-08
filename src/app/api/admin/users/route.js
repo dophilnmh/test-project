@@ -21,6 +21,10 @@ function ensureAdmin(session) {
   );
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => {
     const entities = {
@@ -50,16 +54,79 @@ export async function GET(req) {
     const requestedPageNumber = Number.isFinite(requestedPage)
       ? Math.max(1, requestedPage)
       : 1;
+    const search = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+    const role = String(url.searchParams.get('role') || 'all')
+      .trim()
+      .toLowerCase();
+    const status = String(url.searchParams.get('status') || 'all')
+      .trim()
+      .toLowerCase();
+    const login = String(url.searchParams.get('login') || 'all')
+      .trim()
+      .toLowerCase();
+    const validRoles = [
+      'member',
+      'admin',
+      'finance',
+      'superadmin',
+      'organizer',
+      'branch_admin',
+      'branch_observer',
+    ];
+    if (
+      (role !== 'all' && !validRoles.includes(role)) ||
+      !['all', 'active', 'suspended', 'pending'].includes(status) ||
+      !['all', 'has-login', 'never'].includes(login)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'One or more user filters are invalid.' },
+        { status: 400 }
+      );
+    }
+
+    const filter = {};
+    if (role !== 'all') filter.role = role;
+    if (status !== 'all') {
+      filter.status = new RegExp(`^${escapeRegex(status)}$`, 'i');
+    }
+    if (login === 'has-login') filter.lastLoginAt = { $ne: null };
+    if (login === 'never') {
+      filter.$or = [
+        { lastLoginAt: null },
+        { lastLoginAt: { $exists: false } },
+      ];
+    }
+    if (search) {
+      const searchRegex = new RegExp(escapeRegex(search), 'i');
+      const searchFields = [
+        { name: searchRegex },
+        { firstName: searchRegex },
+        { lastName: searchRegex },
+        { email: searchRegex },
+        { username: searchRegex },
+        { phone: searchRegex },
+        { membershipNumber: searchRegex },
+        { branchName: searchRegex },
+        { lastLoginLocation: searchRegex },
+      ];
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: searchFields }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchFields;
+      }
+    }
+
     const pageSize = 25;
-    const total = await User.countDocuments({});
+    const total = await User.countDocuments(filter);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(requestedPageNumber, totalPages);
-    const users = await User.find({})
+    const users = await User.find(filter)
       .sort({ registrationDate: -1, createdAt: -1 })
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .select(
-        'name firstName lastName email username phone role status notificationPhone registrationDate createdAt registeredByAdmin'
+        'name firstName lastName email username phone role status notificationPhone registrationDate createdAt registeredByAdmin lastLoginAt lastLoginLocation'
       )
       .lean();
 
@@ -72,6 +139,7 @@ export async function GET(req) {
         total,
         totalPages,
       },
+      filters: { q: search, role, status, login },
       currentUserId: String(session.user.id || ''),
       currentUserRole: String(session.user.role || ''),
     });

@@ -7,6 +7,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
   Shield,
   Trash2,
   Users,
@@ -41,6 +42,17 @@ function displayDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
 }
 
+function displayDateTime(value) {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+}
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState(initialForm);
@@ -51,6 +63,11 @@ export default function AdminUsersPage() {
   const [feedback, setFeedback] = useState('');
   const [actingId, setActingId] = useState('');
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [loginFilter, setLoginFilter] = useState('all');
   const [pagination, setPagination] = useState({
     page: 1,
     pageSize: 25,
@@ -71,10 +88,14 @@ export default function AdminUsersPage() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(
-        `/api/admin/users?page=${requestedPage}`,
-        { cache: 'no-store' }
-      );
+      const params = new URLSearchParams({ page: String(requestedPage) });
+      if (search) params.set('q', search);
+      if (roleFilter !== 'all') params.set('role', roleFilter);
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (loginFilter !== 'all') params.set('login', loginFilter);
+      const response = await fetch(`/api/admin/users?${params}`, {
+        cache: 'no-store',
+      });
       const data = await response.json();
       if (!response.ok || !data.success) {
         setError(data.message || 'Unable to load users');
@@ -95,11 +116,23 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loginFilter, roleFilter, search, statusFilter]);
 
   useEffect(() => {
     loadUsers(page);
   }, [loadUsers, page]);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timeout);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [roleFilter, statusFilter, loginFilter]);
 
   const createUser = async (e) => {
     e.preventDefault();
@@ -300,8 +333,65 @@ export default function AdminUsersPage() {
           <h2 className="text-xl font-semibold text-foreground">All users</h2>
           <span className="text-sm text-muted-foreground">({pagination.total})</span>
         </div>
+        <div className="grid gap-3 border-b border-border p-4 md:grid-cols-2 xl:grid-cols-4">
+          <label className="relative block text-sm xl:col-span-2">
+            <span className="sr-only">Search users</span>
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder="Search name, email, phone, member number, branch, location"
+              className="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3"
+            />
+          </label>
+          <label className="text-sm">
+            <span className="sr-only">Filter by role</span>
+            <select
+              value={roleFilter}
+              onChange={(event) => setRoleFilter(event.target.value)}
+              className="w-full rounded-lg border border-input bg-background px-3 py-2"
+            >
+              <option value="all">All roles</option>
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+              <option value="finance">Finance</option>
+              <option value="superadmin">Superadmin</option>
+              <option value="organizer">Organizer</option>
+              <option value="branch_admin">Branch admin</option>
+              <option value="branch_observer">Branch observer</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-sm">
+              <span className="sr-only">Filter by status</span>
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="pending">Pending</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              <span className="sr-only">Filter by login history</span>
+              <select
+                value={loginFilter}
+                onChange={(event) => setLoginFilter(event.target.value)}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2"
+              >
+                <option value="all">Any login</option>
+                <option value="has-login">Has logged in</option>
+                <option value="never">Never logged in</option>
+              </select>
+            </label>
+          </div>
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] text-left text-sm">
+          <table className="w-full min-w-[1120px] text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
                 <th scope="col" className="px-4 py-3">Name</th>
@@ -310,6 +400,8 @@ export default function AdminUsersPage() {
                 <th scope="col" className="px-4 py-3">Role</th>
                 <th scope="col" className="px-4 py-3">Status</th>
                 <th scope="col" className="px-4 py-3">Joined</th>
+                <th scope="col" className="px-4 py-3">Last login</th>
+                <th scope="col" className="px-4 py-3">Login location</th>
                 <th scope="col" className="px-4 py-3">Actions</th>
               </tr>
             </thead>
@@ -358,6 +450,12 @@ export default function AdminUsersPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {displayDate(user.registrationDate || user.createdAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      {displayDateTime(user.lastLoginAt)}
+                    </td>
+                    <td className="max-w-56 truncate px-4 py-3" title={user.lastLoginLocation || ''}>
+                      {user.lastLoginLocation || 'Unavailable'}
                     </td>
                     <td className="px-4 py-3">
                       {canManageTarget || canChangeStatus || canDelete ? (
@@ -416,8 +514,8 @@ export default function AdminUsersPage() {
               })}
               {!loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                    No users found.
+                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
+                    No users match these search and filter options.
                   </td>
                 </tr>
               ) : null}
