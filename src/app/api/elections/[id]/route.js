@@ -10,6 +10,7 @@ import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
 import Organizer from '@/app/models/Organizer';
 import User from '@/app/models/User';
 import {
+  canManageElection,
   canViewElection,
   isBranchUser,
   isPlatformOwner,
@@ -182,11 +183,11 @@ export async function PATCH(req, { params }) {
 export async function DELETE(req, { params }) {
   try {
     const session = await auth();
-    if (!session?.user?.email || !isPlatformOwner(session.user)) {
+    if (!session?.user?.email) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Only the Platform Owner can delete election setup.',
+          message: 'Sign in with an election manager account to delete election setup.',
         },
         { status: session?.user ? 403 : 401 }
       );
@@ -211,18 +212,29 @@ export async function DELETE(req, { params }) {
 
     await connect();
     const email = normalizeEmail(session.user.email);
-    const election = await Election.findOne({
-      _id: id,
-      createdByEmail: email,
-      status: { $in: ['draft', 'rejected'] },
-    });
+    const election = await Election.findById(id);
     if (!election) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Only the creator can delete a draft or rejected election.',
-        },
+        { success: false, message: 'Election not found.' },
+        { status: 404 }
+      );
+    }
+    if (!canManageElection(session.user, election)) {
+      return NextResponse.json(
+        { success: false, message: 'You cannot delete this election.' },
         { status: 403 }
+      );
+    }
+    const deletableStatuses = [
+      'draft',
+      'pending_approval',
+      'approved',
+      'rejected',
+    ];
+    if (!deletableStatuses.includes(election.status)) {
+      return NextResponse.json(
+        { success: false, message: 'Only elections awaiting activation can be deleted.' },
+        { status: 409 }
       );
     }
     if (
@@ -295,8 +307,7 @@ export async function DELETE(req, { params }) {
 
     const deletedElection = await Election.findOneAndDelete({
       _id: election._id,
-      createdByEmail: email,
-      status: { $in: ['draft', 'rejected'] },
+      status: { $in: deletableStatuses },
       votingStatus: 'closed',
       openedAt: null,
     });

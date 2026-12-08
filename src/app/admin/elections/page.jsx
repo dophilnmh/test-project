@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -292,6 +293,17 @@ export default function ElectionAdminPage() {
                   <p>Candidates: {election.candidateCount} / {election.expectedCandidateCount}</p>
                   <p>Results: {election.votingStatus === 'closed' && election.paymentStatus === 'paid' ? 'Released' : election.votingStatus === 'closed' ? 'Locked pending payment' : 'Not completed'}</p>
                 </div>
+                {['draft', 'pending_approval', 'approved', 'rejected'].includes(election.status) &&
+                election.votingStatus === 'closed' &&
+                !election.openedAt ? (
+                  <div className="mt-4">
+                    <ElectionDeleteAction
+                      electionId={election._id}
+                      electionName={election.electionName}
+                      onDeleted={loadData}
+                    />
+                  </div>
+                ) : null}
               </article>
             )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No elections have been requested.</p>}
           </section>

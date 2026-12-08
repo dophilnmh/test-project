@@ -289,29 +289,6 @@ export default function ElectionWorkspace({
     }
   };
 
-  const deleteElection = async (electionId, otp) => {
-    setBusyId(electionId);
-    setError('');
-    setFeedback('');
-    try {
-      const response = await fetch(`/api/elections/${electionId}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ otp }),
-      });
-      const data = await readResponse(response);
-      setFeedback(data.message);
-      await loadElections();
-      return true;
-    } catch (deleteError) {
-      const message = deleteError.message || 'Unable to delete election setup.';
-      setError(message);
-      throw new Error(message);
-    } finally {
-      setBusyId('');
-    }
-  };
-
   const copyText = async (value, label) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -706,7 +683,7 @@ export default function ElectionWorkspace({
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {isPlatformOwner
-                      ? `${elections.length} total · ${pendingCount} pending Platform Owner review. Draft or rejected setups can be edited or deleted; active election records remain protected.`
+                      ? `${elections.length} total · ${pendingCount} pending Platform Owner review. Elections awaiting activation can be deleted after email OTP confirmation; active election records remain protected.`
                       : 'Only elections assigned to your account are shown'}
                   </p>
                 </div>
@@ -775,7 +752,6 @@ export default function ElectionWorkspace({
                     onApprove={approveElection}
                     onReject={rejectElection}
                     onSubmit={submitElection}
-                    onDelete={deleteElection}
                     onRefresh={loadElections}
                     onEdit={editElection}
                   />

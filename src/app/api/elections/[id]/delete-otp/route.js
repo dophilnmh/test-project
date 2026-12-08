@@ -7,7 +7,10 @@ import Election from '@/app/models/Election';
 import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
 import ElectionVote from '@/app/models/ElectionVote';
 import { sendMailSafe } from '@/lib/mailer';
-import { isPlatformOwner, normalizeEmail } from '@/lib/elections';
+import {
+  canManageElection,
+  normalizeEmail,
+} from '@/lib/elections';
 
 function hashCode(code) {
   return createHash('sha256').update(String(code)).digest('hex');
@@ -35,17 +38,17 @@ export async function POST(_, { params }) {
         { status: 401 }
       );
     }
-    if (!isPlatformOwner(session.user)) {
+    if (!session.user.email) {
       return NextResponse.json(
-        { success: false, message: 'Superadmin access required' },
-        { status: 403 }
+        { success: false, message: 'An account email is required to receive the OTP.' },
+        { status: 400 }
       );
     }
 
     const email = normalizeEmail(session.user.email);
     if (!email) {
       return NextResponse.json(
-        { success: false, message: 'A superadmin email is required to receive the OTP.' },
+        { success: false, message: 'A valid account email is required to receive the OTP.' },
         { status: 400 }
       );
     }
@@ -59,21 +62,28 @@ export async function POST(_, { params }) {
     }
 
     await connect();
-    const election = await Election.findOne({
-      _id: id,
-      createdByEmail: email,
-      status: { $in: ['draft', 'rejected'] },
-    })
-      .select('electionName votingStatus openedAt')
-      .lean();
+    const election = await Election.findById(id).lean();
 
     if (!election) {
       return NextResponse.json(
-        {
-          success: false,
-          message: 'Only the creator can delete a draft or rejected election.',
-        },
+        { success: false, message: 'Election not found.' },
+        { status: 404 }
+      );
+    }
+    if (!canManageElection(session.user, election)) {
+      return NextResponse.json(
+        { success: false, message: 'You cannot delete this election.' },
         { status: 403 }
+      );
+    }
+    if (
+      !['draft', 'pending_approval', 'approved', 'rejected'].includes(
+        election.status
+      )
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Only elections awaiting activation can be deleted.' },
+        { status: 409 }
       );
     }
     if (
@@ -136,7 +146,7 @@ export async function POST(_, { params }) {
 
     return NextResponse.json({
       success: true,
-      message: 'A deletion OTP was sent to your superadmin email.',
+      message: 'A deletion OTP was sent to your account email.',
       expiresAt,
     });
   } catch (error) {

@@ -12,6 +12,7 @@ import {
 import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccounts';
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
+import { isValidVoterPhone } from '@/lib/electionVoterSession';
 import { sendSmsSafe } from '@/lib/sms';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;

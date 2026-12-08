@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import {
   canManageElection,
   duplicatePostsMessage,
@@ -49,7 +50,6 @@ export default function ElectionCard({
   onApprove,
   onReject,
   onSubmit,
-  onDelete,
   onRefresh,
   onEdit,
 }) {
@@ -75,9 +75,6 @@ export default function ElectionCard({
   const [auditVisible, setAuditVisible] = useState(false);
   const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [postsText, setPostsText] = useState('');
-  const [deleteSetupOpen, setDeleteSetupOpen] = useState(false);
-  const [deleteCodeSent, setDeleteCodeSent] = useState(false);
-  const [deleteCode, setDeleteCode] = useState('');
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -412,41 +409,6 @@ export default function ElectionCard({
     }
   }
 
-  async function deleteSetup() {
-    setBusy('delete');
-    try {
-      const deleted = await onDelete(election._id, deleteCode);
-      if (deleted) {
-        setDeleteSetupOpen(false);
-        setDeleteCodeSent(false);
-        setDeleteCode('');
-      }
-    } catch (deleteError) {
-      showError(deleteError.message || 'Unable to delete election setup.');
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function requestDeleteCode() {
-    setBusy('delete-code');
-    setError('');
-    try {
-      const data = await getData(
-        await fetch(`/api/elections/${election._id}/delete-otp`, {
-          method: 'POST',
-        })
-      );
-      setDeleteCodeSent(true);
-      setDeleteCode('');
-      setMessage(data.message);
-    } catch (requestError) {
-      showError(requestError.message || 'Unable to send the deletion OTP.');
-    } finally {
-      setBusy('');
-    }
-  }
-
   async function openPostEditor() {
     setPostsText(
       (election.posts || [])
@@ -672,18 +634,6 @@ export default function ElectionCard({
           </button>
           <button
             type="button"
-            disabled={busy === 'delete'}
-            onClick={() => {
-              setDeleteCodeSent(false);
-              setDeleteCode('');
-              setDeleteSetupOpen(true);
-            }}
-            className="rounded-lg border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/5 disabled:opacity-60"
-          >
-            Delete Setup
-          </button>
-          <button
-            type="button"
             disabled={busy === 'submit'}
             onClick={() => onSubmit(election._id)}
             className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
@@ -691,6 +641,17 @@ export default function ElectionCard({
             {busy === 'submit' ? 'Submitting…' : 'Submit for approval'}
           </button>
         </div>
+      ) : null}
+
+      {manager &&
+      ['draft', 'pending_approval', 'approved', 'rejected'].includes(election.status) &&
+      election.votingStatus === 'closed' &&
+      !election.openedAt ? (
+        <ElectionDeleteAction
+          electionId={election._id}
+          electionName={election.electionName}
+          onDeleted={onRefresh}
+        />
       ) : null}
 
       {manager ? (
@@ -1095,89 +1056,6 @@ export default function ElectionCard({
             >
               Edit posts and candidates
             </button>
-          ) : null}
-          {deleteSetupOpen ? (
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby={`delete-election-${election._id}`}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-            >
-              <div className="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-5 shadow-xl">
-                <h3 id={`delete-election-${election._id}`} className="text-lg font-semibold">
-                  Confirm election setup deletion
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  A one-time code will be sent to your signed-in superadmin email.
-                  The code expires after 30 minutes.
-                </p>
-                {error ? (
-                  <p role="alert" className="text-sm text-destructive">{error}</p>
-                ) : null}
-                {deleteCodeSent ? (
-                  <p className="text-sm text-emerald-700 dark:text-emerald-400">
-                    A fresh deletion code was emailed to your signed-in address.
-                  </p>
-                ) : null}
-                {!deleteCodeSent ? (
-                  <button
-                    type="button"
-                    disabled={busy === 'delete-code'}
-                    onClick={requestDeleteCode}
-                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-60"
-                  >
-                    {busy === 'delete-code' ? 'Sending code…' : 'Email me a deletion code'}
-                  </button>
-                ) : (
-                  <>
-                    <label className="block text-sm">
-                      Six-digit email code
-                      <input
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        value={deleteCode}
-                        onChange={(event) =>
-                          setDeleteCode(event.target.value.replace(/\D/g, '').slice(0, 6))
-                        }
-                        className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono"
-                      />
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={busy === 'delete-code'}
-                        onClick={requestDeleteCode}
-                        className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-60"
-                      >
-                        {busy === 'delete-code' ? 'Sending code…' : 'Send a new code'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy === 'delete' || deleteCode.length !== 6}
-                        onClick={deleteSetup}
-                        className="rounded-lg bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
-                      >
-                        {busy === 'delete' ? 'Deleting…' : 'Verify code and delete'}
-                      </button>
-                    </div>
-                  </>
-                )}
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteSetupOpen(false);
-                      setDeleteCodeSent(false);
-                      setDeleteCode('');
-                    }}
-                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
           ) : null}
         </div>
       ) : null}
