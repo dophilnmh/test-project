@@ -64,6 +64,7 @@ export default function AdminUsersPage() {
   const [actingId, setActingId] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [selectedUserIds, setSelectedUserIds] = useState([]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -79,11 +80,20 @@ export default function AdminUsersPage() {
   const [currentUserRole, setCurrentUserRole] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteTargets, setDeleteTargets] = useState([]);
   const [deleteCode, setDeleteCode] = useState('');
   const [deleteCodeSent, setDeleteCodeSent] = useState(false);
   const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const selectableUserIds =
+    currentUserRole === 'superadmin'
+      ? users
+          .filter((user) => String(user._id) !== currentUserId)
+          .map((user) => String(user._id))
+      : [];
+  const allUsersSelected =
+    selectableUserIds.length > 0 &&
+    selectableUserIds.every((userId) => selectedUserIds.includes(userId));
 
   const loadUsers = useCallback(async (requestedPage = 1) => {
     setLoading(true);
@@ -137,6 +147,10 @@ export default function AdminUsersPage() {
   useEffect(() => {
     setPage(1);
   }, [roleFilter, statusFilter, loginFilter]);
+
+  useEffect(() => {
+    setSelectedUserIds([]);
+  }, [page, pageSize, search, roleFilter, statusFilter, loginFilter]);
 
   const createUser = async (e) => {
     e.preventDefault();
@@ -238,15 +252,24 @@ export default function AdminUsersPage() {
     }
   };
 
+  const openDeleteDialog = (targets) => {
+    setDeleteTargets(targets);
+    setDeleteCode('');
+    setDeleteCodeSent(false);
+    setError('');
+  };
+
   const requestDeleteOtp = async () => {
-    if (!deleteTarget || sendingDeleteOtp || confirmingDelete) return;
+    if (!deleteTargets.length || sendingDeleteOtp || confirmingDelete) return;
     setSendingDeleteOtp(true);
     setError('');
     try {
       const response = await fetch('/api/admin/users/delete-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: deleteTarget._id }),
+        body: JSON.stringify({
+          userIds: deleteTargets.map((user) => String(user._id)),
+        }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
@@ -265,22 +288,30 @@ export default function AdminUsersPage() {
 
   const deleteUser = async (event) => {
     event.preventDefault();
-    if (!deleteTarget || confirmingDelete || deleteCode.length !== 6) return;
+    if (!deleteTargets.length || confirmingDelete || deleteCode.length !== 6) return;
     setConfirmingDelete(true);
     setError('');
     try {
       const response = await fetch('/api/admin/users', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: deleteTarget._id, otp: deleteCode }),
+        body: JSON.stringify({
+          userIds: deleteTargets.map((user) => String(user._id)),
+          otp: deleteCode,
+        }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
         setError(data.message || 'Unable to delete user.');
         return;
       }
-      setFeedback(data.message || 'User deleted successfully.');
-      setDeleteTarget(null);
+      setFeedback(
+        [data.message || 'User deleted successfully.', data.auditLogWarning]
+          .filter(Boolean)
+          .join(' ')
+      );
+      setDeleteTargets([]);
+      setSelectedUserIds([]);
       setDeleteCode('');
       setDeleteCodeSent(false);
       await loadUsers(page);
@@ -332,10 +363,29 @@ export default function AdminUsersPage() {
       ) : null}
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card/80">
-        <div className="flex items-center gap-2 border-b border-border p-5">
-          <Users className="h-4 w-4 text-primary" />
-          <h2 className="text-xl font-semibold text-foreground">All users</h2>
-          <span className="text-sm text-muted-foreground">({pagination.total})</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-5">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" />
+            <h2 className="text-xl font-semibold text-foreground">All users</h2>
+            <span className="text-sm text-muted-foreground">({pagination.total})</span>
+          </div>
+          {currentUserRole === 'superadmin' ? (
+            <button
+              type="button"
+              onClick={() =>
+                openDeleteDialog(
+                  users.filter((user) =>
+                    selectedUserIds.includes(String(user._id))
+                  )
+                )
+              }
+              disabled={!selectedUserIds.length || confirmingDelete}
+              className="inline-flex items-center gap-2 rounded-lg bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete selected ({selectedUserIds.length})
+            </button>
+          ) : null}
         </div>
         <div className="grid gap-3 border-b border-border p-4 md:grid-cols-2 xl:grid-cols-4">
           <label className="relative block text-sm xl:col-span-2">
@@ -395,9 +445,27 @@ export default function AdminUsersPage() {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1120px] text-left text-sm">
+          <table className="w-full min-w-[1160px] text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
+                {currentUserRole === 'superadmin' ? (
+                  <th scope="col" className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all deletable users on this page"
+                      checked={allUsersSelected}
+                      disabled={!selectableUserIds.length}
+                      onChange={(event) => {
+                        if (event.target.checked) {
+                          setSelectedUserIds(selectableUserIds);
+                        } else {
+                          setSelectedUserIds([]);
+                        }
+                      }}
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </th>
+                ) : null}
                 <th scope="col" className="px-4 py-3">Name</th>
                 <th scope="col" className="px-4 py-3">Email / Username</th>
                 <th scope="col" className="px-4 py-3">Phone</th>
@@ -422,6 +490,25 @@ export default function AdminUsersPage() {
 
                 return (
                   <tr key={userId} className="hover:bg-muted/20">
+                    {currentUserRole === 'superadmin' ? (
+                      <td className="px-4 py-3">
+                        {canDelete ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${user.name || user.email || user.username || userId} for deletion`}
+                            checked={selectedUserIds.includes(userId)}
+                            onChange={(event) => {
+                              setSelectedUserIds((current) =>
+                                event.target.checked
+                                  ? [...new Set([...current, userId])]
+                                  : current.filter((id) => id !== userId)
+                              );
+                            }}
+                            className="h-4 w-4 accent-primary"
+                          />
+                        ) : null}
+                      </td>
+                    ) : null}
                     <td className="px-4 py-3">
                       <p className="font-medium text-foreground">
                         {user.name ||
@@ -496,12 +583,7 @@ export default function AdminUsersPage() {
                             {canDelete ? (
                               <DropdownMenuItem
                                 className="text-destructive focus:text-destructive"
-                                onClick={() => {
-                                  setDeleteTarget(user);
-                                  setDeleteCode('');
-                                  setDeleteCodeSent(false);
-                                  setError('');
-                                }}
+                                onClick={() => openDeleteDialog([user])}
                               >
                                 <Trash2 className="mr-2 h-4 w-4" />
                                 Delete with OTP
@@ -518,7 +600,10 @@ export default function AdminUsersPage() {
               })}
               {!loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
+                  <td
+                    colSpan={currentUserRole === 'superadmin' ? 10 : 9}
+                    className="px-4 py-10 text-center text-muted-foreground"
+                  >
                     No users match these search and filter options.
                   </td>
                 </tr>
@@ -764,23 +849,29 @@ export default function AdminUsersPage() {
         </div>
       ) : null}
 
-      {deleteTarget ? (
+      {deleteTargets.length ? (
         <div
           role="alertdialog"
           aria-modal="true"
-          aria-labelledby="delete-user-title"
+          aria-labelledby="delete-users-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >
-          <section className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
+          <section className="w-full max-w-lg space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
             <div>
-              <h2 id="delete-user-title" className="text-xl font-semibold">Delete this user?</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {deleteTarget.name || deleteTarget.email || deleteTarget.username} · {deleteTarget.role || 'member'}
-              </p>
+              <h2 id="delete-users-title" className="text-xl font-semibold">
+                Delete {deleteTargets.length === 1 ? 'this user?' : `${deleteTargets.length} users?`}
+              </h2>
+              <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto text-sm text-muted-foreground">
+                {deleteTargets.map((user) => (
+                  <li key={String(user._id)}>
+                    {user.name || user.email || user.username} · {user.role || 'member'}
+                  </li>
+                ))}
+              </ul>
             </div>
             <p className="text-sm text-muted-foreground">
-              A one-time code will be sent to your signed-in superadmin email.
-              It expires in 30 minutes and is required to permanently delete this account.
+              One email OTP will authorize deletion of all selected accounts.
+              It expires in 30 minutes and is required to permanently delete them.
             </p>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             {deleteCodeSent ? (
@@ -807,7 +898,7 @@ export default function AdminUsersPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setDeleteTarget(null);
+                  setDeleteTargets([]);
                   setDeleteCode('');
                   setDeleteCodeSent(false);
                 }}
@@ -841,7 +932,9 @@ export default function AdminUsersPage() {
                     disabled={confirmingDelete || deleteCode.length !== 6}
                     className="rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
                   >
-                    {confirmingDelete ? 'Deleting…' : 'Verify and delete'}
+                    {confirmingDelete
+                      ? 'Deleting…'
+                      : `Verify and delete ${deleteTargets.length}`}
                   </button>
                 </>
               )}

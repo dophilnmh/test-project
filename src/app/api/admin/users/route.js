@@ -499,17 +499,28 @@ export async function DELETE(req) {
     }
 
     const body = await req.json();
-    const userId = String(body?.userId || '').trim();
+    const userIds = Array.isArray(body?.userIds)
+      ? body.userIds.map((id) => String(id || '').trim())
+      : [String(body?.userId || '').trim()];
     const otp = String(body?.otp || '').trim();
 
-    if (!mongoose.Types.ObjectId.isValid(userId) || !/^\d{6}$/.test(otp)) {
+    if (
+      !userIds.length ||
+      userIds.length > 50 ||
+      new Set(userIds).size !== userIds.length ||
+      userIds.some((id) => !mongoose.Types.ObjectId.isValid(id)) ||
+      !/^\d{6}$/.test(otp)
+    ) {
       return NextResponse.json(
-        { success: false, message: 'A valid user and six-digit OTP are required.' },
+        {
+          success: false,
+          message: 'Select between 1 and 50 valid users and provide a six-digit OTP.',
+        },
         { status: 400 }
       );
     }
 
-    if (String(session.user.id) === userId) {
+    if (userIds.includes(String(session.user.id))) {
       return NextResponse.json(
         { success: false, message: 'You cannot delete your own account' },
         { status: 400 }
@@ -518,36 +529,62 @@ export async function DELETE(req) {
 
     await connect();
     const email = String(session.user.email || '').trim().toLowerCase();
-    const otpRecord = await UserDeleteOtp.findOne({
-      userId,
+    const usersToDelete = await User.find({ _id: { $in: userIds } })
+      .select('name firstName lastName email')
+      .lean();
+    if (usersToDelete.length !== userIds.length) {
+      return NextResponse.json(
+        { success: false, message: 'One or more selected users were not found.' },
+        { status: 404 }
+      );
+    }
+
+    const now = new Date();
+    const otpRecords = await UserDeleteOtp.find({
+      userId: { $in: userIds },
       email,
       usedAt: null,
-      expiresAt: { $gt: new Date() },
-    });
-    if (!otpRecord || otpRecord.attempts >= 5) {
+      expiresAt: { $gt: now },
+      attempts: { $lt: 5 },
+    }).lean();
+    if (
+      otpRecords.length !== userIds.length ||
+      otpRecords.some((record) => record.codeHash !== otpRecords[0]?.codeHash)
+    ) {
       return NextResponse.json(
         { success: false, message: 'Invalid, expired, or locked OTP. Request a new code.' },
         { status: 400 }
       );
     }
-    if (otpRecord.codeHash !== createHash('sha256').update(otp).digest('hex')) {
-      const attemptedOtp = await UserDeleteOtp.findOneAndUpdate(
-        { _id: otpRecord._id, usedAt: null, attempts: { $lt: 5 } },
+    if (otpRecords[0].codeHash !== createHash('sha256').update(otp).digest('hex')) {
+      const attemptResult = await UserDeleteOtp.updateMany(
+        {
+          userId: { $in: userIds },
+          email,
+          usedAt: null,
+          expiresAt: { $gt: now },
+          attempts: { $lt: 5 },
+        },
         { $inc: { attempts: 1 } },
-        { new: true }
       );
-      const attempts = attemptedOtp?.attempts ?? 5;
-      if (attemptedOtp && attempts >= 5) {
-        await UserDeleteOtp.updateOne(
-          { _id: attemptedOtp._id, usedAt: null },
-          { $set: { usedAt: new Date() } }
-        );
-      }
+      await UserDeleteOtp.updateMany(
+        {
+          userId: { $in: userIds },
+          email,
+          usedAt: null,
+          attempts: { $gte: 5 },
+        },
+        { $set: { usedAt: now } }
+      );
+      const attemptsRemaining = Math.max(
+        0,
+        5 - Math.min(...otpRecords.map((record) => record.attempts + 1))
+      );
       return NextResponse.json(
         {
           success: false,
           message:
-            attempts >= 5
+            attemptResult.modifiedCount > 0 && attemptsRemaining === 0
               ? 'Too many incorrect OTP attempts. Request a new code.'
               : 'Invalid or expired OTP.',
         },
@@ -555,50 +592,57 @@ export async function DELETE(req) {
       );
     }
 
-    const claimedOtp = await UserDeleteOtp.findOneAndUpdate(
+    const claimedOtp = await UserDeleteOtp.updateMany(
       {
-        _id: otpRecord._id,
+        userId: { $in: userIds },
+        email,
         usedAt: null,
-        expiresAt: { $gt: new Date() },
+        expiresAt: { $gt: now },
         attempts: { $lt: 5 },
+        codeHash: otpRecords[0].codeHash,
       },
-      { $set: { usedAt: new Date() } },
-      { new: true }
+      { $set: { usedAt: now } }
     );
-    if (!claimedOtp) {
+    if (claimedOtp.modifiedCount !== userIds.length) {
       return NextResponse.json(
-        { success: false, message: 'This OTP has expired or has already been used.' },
+        { success: false, message: 'This OTP has expired or has already been used. Request a new code.' },
         { status: 400 }
       );
     }
 
-    const deletedUser = await User.findOneAndDelete({
-      _id: userId,
-    })
-      .select('email')
-      .lean();
-
-    if (!deletedUser) {
+    const deletedUsers = await User.deleteMany({ _id: { $in: userIds } });
+    if (!deletedUsers.deletedCount) {
       return NextResponse.json(
         { success: false, message: 'Managed user not found' },
         { status: 404 }
       );
     }
 
-    await writeActivity({
-      req,
-      user: session.user,
-      action: 'user_deleted',
-      category: 'users',
-      targetType: 'User',
-      targetId: userId,
-      targetLabel: deletedUser.email,
-      details: `Deleted managed user ${deletedUser.email}.`,
-    }).catch(() => {});
+    const activityLogResults = await Promise.allSettled(
+      usersToDelete.map((user) =>
+        writeActivity({
+          req,
+          user: session.user,
+          action: 'user_deleted',
+          category: 'users',
+          targetType: 'User',
+          targetId: String(user._id),
+          targetLabel: user.email || user.name,
+          details: `Deleted managed user ${user.email || user.name}.`,
+        })
+      )
+    );
+    const activityLogFailures = activityLogResults.filter(
+      (result) => result.status === 'rejected'
+    ).length;
 
     return NextResponse.json({
       success: true,
-      message: 'User deleted successfully',
+      message: `${deletedUsers.deletedCount} user account${deletedUsers.deletedCount === 1 ? '' : 's'} deleted successfully.`,
+      auditLogWarning:
+        activityLogFailures > 0
+          ? `Deletion succeeded, but activity logging failed for ${activityLogFailures} account${activityLogFailures === 1 ? '' : 's'}.`
+          : '',
     });
   } catch (error) {
     return NextResponse.json(
