@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
+import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import {
   canManageElection,
   duplicatePostsMessage,
@@ -1124,7 +1125,8 @@ export default function ElectionCard({
             <p className="mt-1 text-sm text-muted-foreground">
               Download the Excel template, fill in one voter per row, then upload it.
               Name, Member No, and Branch are required; Email and Phone may be required
-              by the hosting package.
+              by the hosting package. Duplicate names and Member Nos are rejected;
+              supplied email addresses and phone numbers must also be unique.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1151,6 +1153,14 @@ export default function ElectionCard({
             </label>
           </div>
         </section>
+      ) : null}
+
+      {manager ? (
+        <ElectionVoterDirectory
+          electionId={election._id}
+          electionName={election.electionName}
+          voters={election.voters || []}
+        />
       ) : null}
 
       {turnout ? (

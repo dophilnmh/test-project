@@ -4,7 +4,11 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { canManageElection, normalizeEmail } from '@/lib/elections';
+import {
+  canManageElection,
+  isPlatformOwner,
+  normalizeEmail,
+} from '@/lib/elections';
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import {
   makeWorkbookResponse,
@@ -46,13 +50,14 @@ export async function GET(_, { params }) {
       );
     }
 
+    const showFullCodes = isPlatformOwner(session.user);
     const rows = election.voters.map((voter) => [
       voter.name,
       voter.membershipId,
       voter.branch,
       voter.email,
       voter.phone || '',
-      decryptElectionSecret(voter.encryptedVotingCode),
+      showFullCodes ? decryptElectionSecret(voter.encryptedVotingCode) : '###',
     ]);
     await ElectionAuditLog.create({
       electionId: election._id,
@@ -60,8 +65,10 @@ export async function GET(_, { params }) {
       actorEmail: normalizeEmail(session.user.email),
       actorRole: String(session.user.role || ''),
       action: 'voter_codes_exported',
-      details: `Exported voter codes for ${election.voters.length} voters.`,
-      metadata: { voterCount: election.voters.length },
+      details: `Exported voter codes for ${election.voters.length} voters; ${
+        showFullCodes ? 'full' : 'masked'
+      } codes included.`,
+      metadata: { voterCount: election.voters.length, codesMasked: !showFullCodes },
     });
 
     return makeWorkbookResponse(

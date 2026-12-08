@@ -1,5 +1,9 @@
 import ExcelJS from 'exceljs';
-import { isValidVoterPhone } from './electionVoterSession.js';
+import {
+  isValidVoterPhone,
+  normalizeVoterName,
+  normalizeVoterPhone,
+} from './electionVoterSession.js';
 
 function cellText(cell) {
   return String(cell?.text || '').trim();
@@ -23,17 +27,43 @@ function validateVoterRows(headerValues, dataRows) {
     if (header) headers.set(header, index);
   });
 
-  const nameColumn = headers.get('name');
-  const memberNumberColumn = headers.has('memberno')
-    ? headers.get('memberno')
-    : headers.get('membershipno');
-  const branchColumn = headers.get('branch');
-  const emailColumn = headers.has('email')
-    ? headers.get('email')
-    : headers.get('emailaddress');
-  const phoneColumn = headers.has('phone')
-    ? headers.get('phone')
-    : headers.get('phonenumber');
+  const firstHeader = (...names) =>
+    names.map((name) => headers.get(name)).find((index) => index !== undefined);
+  const nameColumn = firstHeader(
+    'name',
+    'fullname',
+    'fullnames',
+    'votername',
+    'votersname',
+    'votersfullname'
+  );
+  const memberNumberColumn = firstHeader(
+    'memberno',
+    'membernumber',
+    'membershipno',
+    'membershipnumber',
+    'membershipid',
+    'memberid'
+  );
+  const branchColumn = firstHeader('branch', 'branchname');
+  const emailColumn = firstHeader(
+    'email',
+    'emailaddress',
+    'emailaddr',
+    'emailid'
+  );
+  const phoneColumn = firstHeader(
+    'phone',
+    'phonenumber',
+    'mobile',
+    'mobilenumber',
+    'mobilephone',
+    'mobileno',
+    'cellphone',
+    'cellnumber',
+    'contactnumber',
+    'telephone'
+  );
   if (
     nameColumn === undefined ||
     memberNumberColumn === undefined ||
@@ -46,6 +76,9 @@ function validateVoterRows(headerValues, dataRows) {
 
   const voters = [];
   const memberNumbers = new Set();
+  const names = new Map();
+  const emails = new Map();
+  const phones = new Map();
   for (let index = 0; index < dataRows.length; index += 1) {
     const row = dataRows[index];
     const rowNumber = index + 2;
@@ -80,6 +113,15 @@ function validateVoterRows(headerValues, dataRows) {
     if (voter.phone && !isValidVoterPhone(voter.phone)) {
       throw new Error(`Row ${rowNumber} contains an invalid phone number.`);
     }
+
+    const nameKey = normalizeVoterName(voter.name);
+    if (names.has(nameKey)) {
+      throw new Error(
+        `Duplicate full name "${voter.name}" appears in rows ${names.get(nameKey)} and ${rowNumber}.`
+      );
+    }
+    names.set(nameKey, rowNumber);
+
     const memberKey = voter.membershipId.toLowerCase();
     if (memberNumbers.has(memberKey)) {
       throw new Error(
@@ -87,6 +129,31 @@ function validateVoterRows(headerValues, dataRows) {
       );
     }
     memberNumbers.add(memberKey);
+
+    if (voter.email) {
+      const emailKey = voter.email.toLowerCase();
+      if (emails.has(emailKey)) {
+        throw new Error(
+          `Duplicate email address "${voter.email}" appears in rows ${emails.get(emailKey)} and ${rowNumber}.`
+        );
+      }
+      emails.set(emailKey, rowNumber);
+    }
+
+    if (voter.phone) {
+      const phoneDigits = normalizeVoterPhone(voter.phone);
+      const phoneKey =
+        phoneDigits.length === 10 && phoneDigits.startsWith('0')
+          ? `254${phoneDigits.slice(1)}`
+          : phoneDigits;
+      if (phones.has(phoneKey)) {
+        throw new Error(
+          `Duplicate phone number "${voter.phone}" appears in rows ${phones.get(phoneKey)} and ${rowNumber}.`
+        );
+      }
+      phones.set(phoneKey, rowNumber);
+    }
+
     voters.push(voter);
   }
 

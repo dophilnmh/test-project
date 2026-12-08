@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
+import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -304,6 +305,12 @@ export default function ElectionAdminPage() {
                     />
                   </div>
                 ) : null}
+                <div className="mt-4">
+                  <ElectionVoterDirectory
+                    electionId={election._id}
+                    electionName={election.electionName}
+                  />
+                </div>
               </article>
             )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No elections have been requested.</p>}
           </section>

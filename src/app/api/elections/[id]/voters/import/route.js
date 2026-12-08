@@ -249,10 +249,14 @@ export async function POST(req, { params }) {
 
     let smsSent = 0;
     const smsFailures = [];
+    const votingUrl = new URL(
+      `/elections/${election._id}/vote`,
+      process.env.NEXTAUTH_URL || new URL(req.url).origin
+    ).toString();
     for (const voter of newVotingCodes) {
       const delivery = await sendSmsSafe({
         phone: voter.phone,
-        message: `Hello ${voter.name}, your voting code for ${election.electionName} is ${voter.code}. Keep it private and use it only on the official election voting page.`,
+        message: `Hello ${voter.name}, your voting code for ${election.electionName} is ${voter.code}. Vote here: ${votingUrl}. Keep your code private.`,
       });
       if (delivery.ok) smsSent += 1;
       else smsFailures.push(voter.membershipId || voter.phone);

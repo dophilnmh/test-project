@@ -31,4 +31,47 @@ describe('parseVoterCsv', () => {
       /unclosed quoted field/
     );
   });
+
+  it('accepts full-name and contact header aliases', () => {
+    const voters = parseVoterCsv(
+      'Full Name,Membership Number,Branch,Email Address,Phone Number\n' +
+        'Jane Doe,M-1,Nairobi,jane@example.com,0712345678'
+    );
+    assert.equal(voters[0].name, 'Jane Doe');
+    assert.equal(voters[0].membershipId, 'M-1');
+    assert.equal(voters[0].phone, '0712345678');
+  });
+
+  it('rejects duplicate full names, email addresses, and phone numbers', () => {
+    const duplicateRows = [
+      [
+        'Full Name,Member No,Branch,Email,Phone',
+        'Jane Doe,M-1,Nairobi,jane1@example.com,0712345678',
+        ' jane   doe ,M-2,Nairobi,jane2@example.com,0711111111',
+      ],
+      [
+        'Full Name,Member No,Branch,Email,Phone',
+        'Jane Doe,M-1,Nairobi,jane@example.com,0712345678',
+        'John Doe,M-2,Nairobi,JANE@example.com,0711111111',
+      ],
+      [
+        'Full Name,Member No,Branch,Email,Phone',
+        'Jane Doe,M-1,Nairobi,jane1@example.com,0712 345 678',
+        'John Doe,M-2,Nairobi,jane2@example.com,+254712345678',
+      ],
+    ];
+
+    assert.throws(
+      () => parseVoterCsv(duplicateRows[0].join('\n')),
+      /Duplicate full name/
+    );
+    assert.throws(
+      () => parseVoterCsv(duplicateRows[1].join('\n')),
+      /Duplicate email address/
+    );
+    assert.throws(
+      () => parseVoterCsv(duplicateRows[2].join('\n')),
+      /Duplicate phone number/
+    );
+  });
 });
