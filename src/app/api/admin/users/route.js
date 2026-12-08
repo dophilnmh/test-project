@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import User from '@/app/models/User';
+import UserDeleteOtp from '@/app/models/UserDeleteOtp';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
 import { writeActivity } from '@/lib/activityLog';
@@ -10,31 +12,69 @@ import { writeActivity } from '@/lib/activityLog';
 const ALLOWED_ROLES = ['admin', 'finance', 'superadmin'];
 
 function ensureSuperadmin(session) {
-  return session?.user?.role === 'superadmin';
+  return String(session?.user?.role || '').toLowerCase() === 'superadmin';
 }
 
-export async function GET() {
+function ensureAdmin(session) {
+  return ['admin', 'superadmin'].includes(
+    String(session?.user?.role || '').toLowerCase()
+  );
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => {
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return entities[character];
+  });
+}
+
+export async function GET(req) {
   try {
     const session = await auth();
-    if (!ensureSuperadmin(session)) {
+    if (!ensureAdmin(session)) {
       return NextResponse.json(
-        { success: false, message: 'Superadmin access required' },
+        { success: false, message: 'Admin access required' },
         { status: 403 }
       );
     }
 
     await connect();
-
-    const users = await User.find({
-      role: { $in: ['superadmin', ...ALLOWED_ROLES] },
-    })
-      .sort({ createdAt: -1 })
+    const url = new URL(req.url);
+    const requestedPage = Number.parseInt(url.searchParams.get('page') || '1', 10);
+    const requestedPageNumber = Number.isFinite(requestedPage)
+      ? Math.max(1, requestedPage)
+      : 1;
+    const pageSize = 25;
+    const total = await User.countDocuments({});
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(requestedPageNumber, totalPages);
+    const users = await User.find({})
+      .sort({ registrationDate: -1, createdAt: -1 })
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
       .select(
-        'name firstName lastName email role status notificationPhone createdAt registeredByAdmin'
+        'name firstName lastName email username phone role status notificationPhone registrationDate createdAt registeredByAdmin'
       )
       .lean();
 
-    return NextResponse.json({ success: true, users });
+    return NextResponse.json({
+      success: true,
+      users,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages,
+      },
+      currentUserId: String(session.user.id || ''),
+      currentUserRole: String(session.user.role || ''),
+    });
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to load users' },
@@ -46,9 +86,9 @@ export async function GET() {
 export async function POST(req) {
   try {
     const session = await auth();
-    if (!ensureSuperadmin(session)) {
+    if (!ensureAdmin(session)) {
       return NextResponse.json(
-        { success: false, message: 'Superadmin access required' },
+        { success: false, message: 'Admin access required' },
         { status: 403 }
       );
     }
@@ -70,7 +110,8 @@ export async function POST(req) {
       !lastName ||
       !email ||
       !password ||
-      !ALLOWED_ROLES.includes(role)
+      !ALLOWED_ROLES.includes(role) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ) {
       return NextResponse.json(
         {
@@ -82,7 +123,7 @@ export async function POST(req) {
       );
     }
 
-    if (role === 'superadmin' && session.user.role !== 'superadmin') {
+    if (role === 'superadmin' && !ensureSuperadmin(session)) {
       return NextResponse.json(
         {
           success: false,
@@ -94,7 +135,9 @@ export async function POST(req) {
 
     await connect();
 
-    const existing = await User.findOne({ email });
+    const existing = await User.findOne({
+      $expr: { $eq: [{ $toLower: '$email' }, email] },
+    });
     if (existing) {
       return NextResponse.json(
         { success: false, message: 'A user already exists with this email' },
@@ -124,9 +167,9 @@ export async function POST(req) {
       subject: 'Your NimblyPolls staff account has been created',
       html: `
         <div style="font-family:Arial,sans-serif;line-height:1.6;color:#111;">
-          <h2>Hello ${user.firstName},</h2>
+          <h2>Hello ${escapeHtml(user.firstName)},</h2>
           <p>A ${role} account has been created for you on NimblyPolls.</p>
-          <p><strong>Email:</strong> ${user.email}</p>
+          <p><strong>Email:</strong> ${escapeHtml(user.email)}</p>
           <p><strong>Access level:</strong> ${role}</p>
           <p>Please use the credentials shared by the superadmin to sign in.</p>
         </div>
@@ -169,9 +212,9 @@ export async function POST(req) {
 export async function PATCH(req) {
   try {
     const session = await auth();
-    if (!ensureSuperadmin(session)) {
+    if (!ensureAdmin(session)) {
       return NextResponse.json(
-        { success: false, message: 'Superadmin access required' },
+        { success: false, message: 'Admin access required' },
         { status: 403 }
       );
     }
@@ -182,17 +225,15 @@ export async function PATCH(req) {
       .trim()
       .toLowerCase();
 
-    if (
-      !mongoose.Types.ObjectId.isValid(userId) ||
-      !['active', 'suspended'].includes(status)
-    ) {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
       return NextResponse.json(
-        { success: false, message: 'A valid user and status are required' },
+        { success: false, message: 'A valid user is required' },
         { status: 400 }
       );
     }
 
-    if (String(session.user.id) === userId) {
+    const isSelf = String(session.user.id) === userId;
+    if (isSelf && body?.status !== undefined) {
       return NextResponse.json(
         {
           success: false,
@@ -204,17 +245,121 @@ export async function PATCH(req) {
 
     await connect();
 
-    const user = await User.findOneAndUpdate(
-      { _id: userId, role: { $in: ALLOWED_ROLES } },
-      { $set: { status: status === 'suspended' ? 'Suspended' : 'Active' } },
-      { new: true }
-    )
-      .select('name firstName lastName email role status')
-      .lean();
+    const existing = await User.findById(userId).select(
+      'name firstName lastName email role status'
+    );
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, message: 'User not found' },
+        { status: 404 }
+      );
+    }
+    if (!ensureSuperadmin(session) && existing.role === 'superadmin') {
+      return NextResponse.json(
+        { success: false, message: 'Only a superadmin can update another superadmin.' },
+        { status: 403 }
+      );
+    }
+
+    const updates = {};
+    if (body?.status !== undefined) {
+      if (!['active', 'suspended'].includes(status)) {
+        return NextResponse.json(
+          { success: false, message: 'Choose active or suspended status.' },
+          { status: 400 }
+        );
+      }
+      updates.status = status === 'suspended' ? 'Suspended' : 'Active';
+    }
+
+    const firstName =
+      body?.firstName === undefined
+        ? existing.firstName
+        : String(body.firstName || '').trim();
+    const lastName =
+      body?.lastName === undefined
+        ? existing.lastName
+        : String(body.lastName || '').trim();
+    const email =
+      body?.email === undefined
+        ? String(existing.email || '').trim().toLowerCase()
+        : String(body.email || '').trim().toLowerCase();
+    const phone =
+      body?.phone === undefined
+        ? String(existing.phone || '')
+        : String(body.phone || '').trim();
+    const hasProfileUpdate = ['firstName', 'lastName', 'email', 'phone'].some(
+      (field) => body?.[field] !== undefined
+    );
+    if (hasProfileUpdate) {
+      if (!firstName || !lastName) {
+        return NextResponse.json(
+          { success: false, message: 'First and last name are required.' },
+          { status: 400 }
+        );
+      }
+      const emailRequired = !['branch_admin', 'branch_observer'].includes(
+        existing.role
+      );
+      if (
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
+        (emailRequired && !email)
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'Enter a valid email address.' },
+          { status: 400 }
+        );
+      }
+      updates.firstName = firstName;
+      updates.lastName = lastName;
+      updates.name = `${firstName} ${lastName}`.trim();
+      if (body?.email !== undefined && email) {
+        const duplicateEmail = await User.findOne({
+          _id: { $ne: userId },
+          $expr: { $eq: [{ $toLower: '$email' }, email] },
+        }).select('_id');
+        if (duplicateEmail) {
+          return NextResponse.json(
+            { success: false, message: 'A user already exists with this email.' },
+            { status: 409 }
+          );
+        }
+        updates.email = email;
+      }
+      if (body?.phone !== undefined) {
+        updates.phone = phone;
+        updates.notificationPhone = phone;
+      }
+    }
+    if (!Object.keys(updates).length) {
+      return NextResponse.json(
+        { success: false, message: 'Provide user details or a status to update.' },
+        { status: 400 }
+      );
+    }
+
+    let user;
+    try {
+      user = await User.findByIdAndUpdate(
+        userId,
+        { $set: updates },
+        { new: true, runValidators: true }
+      )
+        .select('name firstName lastName email username phone role status registrationDate createdAt')
+        .lean();
+    } catch (updateError) {
+      if (updateError?.code === 11000) {
+        return NextResponse.json(
+          { success: false, message: 'A user already exists with this email.' },
+          { status: 409 }
+        );
+      }
+      throw updateError;
+    }
 
     if (!user) {
       return NextResponse.json(
-        { success: false, message: 'Managed user not found' },
+        { success: false, message: 'User not found' },
         { status: 404 }
       );
     }
@@ -222,18 +367,30 @@ export async function PATCH(req) {
     await writeActivity({
       req,
       user: session.user,
-      action: status === 'suspended' ? 'user_suspended' : 'user_activated',
+      action:
+        body?.status === undefined
+          ? 'user_updated'
+          : status === 'suspended'
+            ? 'user_suspended'
+            : 'user_activated',
       category: 'users',
       targetType: 'User',
       targetId: String(user._id),
       targetLabel: user.name || user.email,
-      details: `Changed account status to ${status}.`,
-      metadata: { status },
+      details:
+        body?.status === undefined
+          ? 'Updated user profile.'
+          : `Changed account status to ${status}.`,
+      metadata:
+        body?.status === undefined ? { role: user.role } : { status },
     }).catch(() => {});
 
     return NextResponse.json({
       success: true,
-      message: `User ${status === 'suspended' ? 'suspended' : 'restored'} successfully`,
+      message:
+        body?.status === undefined
+          ? 'User updated successfully'
+          : `User ${status === 'suspended' ? 'suspended' : 'restored'} successfully`,
       user,
     });
   } catch (error) {
@@ -250,6 +407,12 @@ export async function PATCH(req) {
 export async function DELETE(req) {
   try {
     const session = await auth();
+    if (!session?.user) {
+      return NextResponse.json(
+        { success: false, message: 'Authentication required' },
+        { status: 401 }
+      );
+    }
     if (!ensureSuperadmin(session)) {
       return NextResponse.json(
         { success: false, message: 'Superadmin access required' },
@@ -259,10 +422,11 @@ export async function DELETE(req) {
 
     const body = await req.json();
     const userId = String(body?.userId || '').trim();
+    const otp = String(body?.otp || '').trim();
 
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
+    if (!mongoose.Types.ObjectId.isValid(userId) || !/^\d{6}$/.test(otp)) {
       return NextResponse.json(
-        { success: false, message: 'A valid user is required' },
+        { success: false, message: 'A valid user and six-digit OTP are required.' },
         { status: 400 }
       );
     }
@@ -275,9 +439,63 @@ export async function DELETE(req) {
     }
 
     await connect();
+    const email = String(session.user.email || '').trim().toLowerCase();
+    const otpRecord = await UserDeleteOtp.findOne({
+      userId,
+      email,
+      usedAt: null,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!otpRecord || otpRecord.attempts >= 5) {
+      return NextResponse.json(
+        { success: false, message: 'Invalid, expired, or locked OTP. Request a new code.' },
+        { status: 400 }
+      );
+    }
+    if (otpRecord.codeHash !== createHash('sha256').update(otp).digest('hex')) {
+      const attemptedOtp = await UserDeleteOtp.findOneAndUpdate(
+        { _id: otpRecord._id, usedAt: null, attempts: { $lt: 5 } },
+        { $inc: { attempts: 1 } },
+        { new: true }
+      );
+      const attempts = attemptedOtp?.attempts ?? 5;
+      if (attemptedOtp && attempts >= 5) {
+        await UserDeleteOtp.updateOne(
+          { _id: attemptedOtp._id, usedAt: null },
+          { $set: { usedAt: new Date() } }
+        );
+      }
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            attempts >= 5
+              ? 'Too many incorrect OTP attempts. Request a new code.'
+              : 'Invalid or expired OTP.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const claimedOtp = await UserDeleteOtp.findOneAndUpdate(
+      {
+        _id: otpRecord._id,
+        usedAt: null,
+        expiresAt: { $gt: new Date() },
+        attempts: { $lt: 5 },
+      },
+      { $set: { usedAt: new Date() } },
+      { new: true }
+    );
+    if (!claimedOtp) {
+      return NextResponse.json(
+        { success: false, message: 'This OTP has expired or has already been used.' },
+        { status: 400 }
+      );
+    }
+
     const deletedUser = await User.findOneAndDelete({
       _id: userId,
-      role: { $in: ALLOWED_ROLES },
     })
       .select('email')
       .lean();

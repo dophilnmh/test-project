@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Ban,
   CheckCircle,
   MoreHorizontal,
+  Pencil,
   Plus,
   Shield,
   Trash2,
@@ -27,36 +28,78 @@ const initialForm = {
   role: 'admin',
 };
 
+const initialEditForm = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  phone: '',
+};
+
+function displayDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+}
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState(initialForm);
+  const [editForm, setEditForm] = useState(initialEditForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [actingId, setActingId] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: 25,
+    total: 0,
+    totalPages: 1,
+  });
+  const [currentUserId, setCurrentUserId] = useState('');
+  const [currentUserRole, setCurrentUserRole] = useState('');
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteCode, setDeleteCode] = useState('');
+  const [deleteCodeSent, setDeleteCodeSent] = useState(false);
+  const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async (requestedPage = 1) => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/admin/users', { cache: 'no-store' });
+      const response = await fetch(
+        `/api/admin/users?page=${requestedPage}`,
+        { cache: 'no-store' }
+      );
       const data = await response.json();
       if (!response.ok || !data.success) {
         setError(data.message || 'Unable to load users');
         return;
       }
       setUsers(Array.isArray(data.users) ? data.users : []);
+      setPagination(data.pagination || {
+        page: requestedPage,
+        pageSize: 25,
+        total: data.users?.length || 0,
+        totalPages: 1,
+      });
+      if (data.pagination?.page) setPage(data.pagination.page);
+      setCurrentUserId(String(data.currentUserId || ''));
+      setCurrentUserRole(String(data.currentUserRole || '').toLowerCase());
     } catch {
-      setError('Unable to load managed users.');
+      setError('Unable to load users.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadUsers();
-  }, []);
+    loadUsers(page);
+  }, [loadUsers, page]);
 
   const createUser = async (e) => {
     e.preventDefault();
@@ -74,9 +117,15 @@ export default function AdminUsersPage() {
         setError(data.message || 'Unable to create user');
         return;
       }
-      setFeedback('User created successfully.');
+      setFeedback(
+        data.mailSent === false
+          ? 'User created, but the account notification email could not be sent.'
+          : data.message || 'User created successfully.'
+      );
       setForm(initialForm);
-      await loadUsers();
+      setCreateDialogOpen(false);
+      setPage(1);
+      await loadUsers(1);
     } catch {
       setError('Unable to create user.');
     } finally {
@@ -106,7 +155,7 @@ export default function AdminUsersPage() {
         return;
       }
       toast.success(data.message || `User ${action}d successfully.`);
-      await loadUsers();
+      await loadUsers(page);
     } catch {
       toast.error('Unable to update user status.');
     } finally {
@@ -114,194 +163,573 @@ export default function AdminUsersPage() {
     }
   };
 
-  const deleteUser = async (user) => {
-    setActingId(user._id);
+  const openEditDialog = (user) => {
+    setEditingUser(user);
+    setEditForm({
+      firstName: user.firstName || '',
+      lastName: user.lastName || '',
+      email: user.email || '',
+      phone: user.phone || user.notificationPhone || '',
+    });
+    setError('');
+  };
+
+  const updateUser = async (event) => {
+    event.preventDefault();
+    if (!editingUser) return;
+    setActingId(editingUser._id);
+    setError('');
+    setFeedback('');
     try {
       const response = await fetch('/api/admin/users', {
-        method: 'DELETE',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user._id }),
+        body: JSON.stringify({ userId: editingUser._id, ...editForm }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        toast.error(data.message || 'Unable to delete user');
+        setError(data.message || 'Unable to update user.');
         return;
       }
-      toast.success(data.message || 'User deleted successfully.');
-      await loadUsers();
+      setFeedback(data.message || 'User updated successfully.');
+      setEditingUser(null);
+      await loadUsers(page);
     } catch {
-      toast.error('Unable to delete user.');
+      setError('Unable to update user.');
     } finally {
       setActingId('');
     }
   };
 
+  const requestDeleteOtp = async () => {
+    if (!deleteTarget || sendingDeleteOtp || confirmingDelete) return;
+    setSendingDeleteOtp(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/users/delete-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: deleteTarget._id }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        setError(data.message || 'Unable to send deletion OTP.');
+        return;
+      }
+      setDeleteCodeSent(true);
+      setDeleteCode('');
+      setFeedback(data.message || 'Deletion OTP sent to your superadmin email.');
+    } catch {
+      setError('Unable to send deletion OTP.');
+    } finally {
+      setSendingDeleteOtp(false);
+    }
+  };
+
+  const deleteUser = async (event) => {
+    event.preventDefault();
+    if (!deleteTarget || confirmingDelete || deleteCode.length !== 6) return;
+    setConfirmingDelete(true);
+    setError('');
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: deleteTarget._id, otp: deleteCode }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        setError(data.message || 'Unable to delete user.');
+        return;
+      }
+      setFeedback(data.message || 'User deleted successfully.');
+      setDeleteTarget(null);
+      setDeleteCode('');
+      setDeleteCodeSent(false);
+      await loadUsers(page);
+    } catch {
+      setError('Unable to delete user.');
+    } finally {
+      setConfirmingDelete(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <header className="rounded-3xl border border-border bg-linear-to-br from-card via-card/90 to-background p-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-          User Access
-        </p>
-        <h1 className="mt-2 text-3xl font-bold text-foreground">
-          Create internal users with access levels
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Superadmins can create admin and finance accounts and review who has
-          portal access.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-border bg-linear-to-br from-card via-card/90 to-background p-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            User Access
+          </p>
+          <h1 className="mt-2 text-3xl font-bold text-foreground">
+            System users
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Admins can create and update accounts. Only superadmins can delete,
+            after confirming with an email OTP.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setForm(initialForm);
+            setCreateDialogOpen(true);
+            setError('');
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+        >
+          <Plus className="h-4 w-4" />
+          Create user
+        </button>
       </header>
 
-      <section className="rounded-2xl border border-border bg-card/80 p-5">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="h-4 w-4 text-primary" />
-          <h2 className="text-xl font-semibold text-foreground">Create User</h2>
-        </div>
-
-        <form className="grid gap-3 md:grid-cols-2" onSubmit={createUser}>
-          <input
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            placeholder="First name"
-            value={form.firstName}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, firstName: e.target.value }))
-            }
-            required
-          />
-          <input
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            placeholder="Last name"
-            value={form.lastName}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, lastName: e.target.value }))
-            }
-            required
-          />
-          <input
-            type="email"
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            placeholder="Email"
-            value={form.email}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, email: e.target.value }))
-            }
-            required
-          />
-          <input
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            placeholder="Phone (optional)"
-            value={form.phone}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, phone: e.target.value }))
-            }
-          />
-          <input
-            type="password"
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            placeholder="Temporary password"
-            value={form.password}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, password: e.target.value }))
-            }
-            required
-          />
-          <select
-            className="rounded border border-input bg-background px-3 py-2 text-sm"
-            value={form.role}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, role: e.target.value }))
-            }
-          >
-            <option value="admin">Admin</option>
-            <option value="finance">Finance</option>
-            <option value="superadmin">Superadmin</option>
-          </select>
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60 md:col-span-2"
-          >
-            {saving ? 'Creating user...' : 'Create user'}
-          </button>
-        </form>
-      </section>
-
-      <section className="rounded-2xl border border-border bg-card/80 p-5">
-        <div className="mb-4 flex items-center gap-2">
-          <Users className="h-4 w-4 text-primary" />
-          <h2 className="text-xl font-semibold text-foreground">
-            Current Access List
-          </h2>
-        </div>
-
-        <div className="space-y-3">
-          {users.map((user) => (
-            <article
-              key={user._id || user.email}
-              className="rounded-xl border border-border bg-background/40 p-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-foreground">
-                    {user.name ||
-                      `${user.firstName || ''} ${user.lastName || ''}`.trim()}
-                  </p>
-                  <p className="text-sm text-muted-foreground">{user.email}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold uppercase text-primary">
-                    {user.role}
-                  </span>
-                  <span className="rounded-full bg-background px-3 py-1 text-xs font-semibold text-muted-foreground">
-                    {user.status || 'Active'}
-                  </span>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={`Manage ${user.email}`}
-                        disabled={actingId === user._id}
-                        className="rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      {String(user.status || '').toLowerCase() ===
-                      'suspended' ? (
-                        <DropdownMenuItem onClick={() => updateStatus(user)}>
-                          <CheckCircle className="mr-2 h-4 w-4" />
-                          Activate user
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem onClick={() => updateStatus(user)}>
-                          <Ban className="mr-2 h-4 w-4" />
-                          Suspend user
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onClick={() => deleteUser(user)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete user
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  <Shield
-                    className={`h-4 w-4 ${String(user.status || '').toLowerCase() === 'suspended' ? 'text-muted-foreground' : 'text-success'}`}
-                  />
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading users...</p>
+      {error ? (
+        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </p>
       ) : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {feedback ? <p className="text-sm text-success">{feedback}</p> : null}
+      {feedback ? (
+        <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-success">
+          {feedback}
+        </p>
+      ) : null}
+
+      <section className="overflow-hidden rounded-2xl border border-border bg-card/80">
+        <div className="flex items-center gap-2 border-b border-border p-5">
+          <Users className="h-4 w-4 text-primary" />
+          <h2 className="text-xl font-semibold text-foreground">All users</h2>
+          <span className="text-sm text-muted-foreground">({pagination.total})</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[880px] text-left text-sm">
+            <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-4 py-3">Name</th>
+                <th scope="col" className="px-4 py-3">Email / Username</th>
+                <th scope="col" className="px-4 py-3">Phone</th>
+                <th scope="col" className="px-4 py-3">Role</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Joined</th>
+                <th scope="col" className="px-4 py-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {users.map((user) => {
+                const userId = String(user._id);
+                const role = String(user.role || 'member').toLowerCase();
+                const isSelf = userId === currentUserId;
+                const canManageTarget =
+                  currentUserRole === 'superadmin' || role !== 'superadmin';
+                const canChangeStatus = canManageTarget && !isSelf;
+                const canDelete =
+                  currentUserRole === 'superadmin' && !isSelf;
+
+                return (
+                  <tr key={userId} className="hover:bg-muted/20">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-foreground">
+                        {user.name ||
+                          `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
+                          user.username ||
+                          'Unnamed user'}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p>{user.email || '—'}</p>
+                      {user.username ? (
+                        <p className="text-xs text-muted-foreground">{user.username}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      {user.phone || user.notificationPhone || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold uppercase text-primary">
+                        {role.replaceAll('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Shield
+                          className={`h-4 w-4 ${String(user.status || '').toLowerCase() === 'suspended' ? 'text-muted-foreground' : 'text-success'}`}
+                        />
+                        {user.status || 'Active'}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      {displayDate(user.registrationDate || user.createdAt)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {canManageTarget || canChangeStatus || canDelete ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Manage ${user.email || user.username || userId}`}
+                              disabled={actingId === userId}
+                              className="rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            {canManageTarget ? (
+                              <DropdownMenuItem onClick={() => openEditDialog(user)}>
+                                <Pencil className="mr-2 h-4 w-4" />
+                                Edit details
+                              </DropdownMenuItem>
+                            ) : null}
+                            {canChangeStatus ? (
+                              <DropdownMenuItem onClick={() => updateStatus(user)}>
+                                {String(user.status || '').toLowerCase() === 'suspended' ? (
+                                  <CheckCircle className="mr-2 h-4 w-4" />
+                                ) : (
+                                  <Ban className="mr-2 h-4 w-4" />
+                                )}
+                                {String(user.status || '').toLowerCase() === 'suspended'
+                                  ? 'Activate user'
+                                  : 'Suspend user'}
+                              </DropdownMenuItem>
+                            ) : null}
+                            {canDelete ? (
+                              <DropdownMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onClick={() => {
+                                  setDeleteTarget(user);
+                                  setDeleteCode('');
+                                  setDeleteCodeSent(false);
+                                  setError('');
+                                }}
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Delete with OTP
+                              </DropdownMenuItem>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No actions</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!loading && users.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
+                    No users found.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4">
+          <p className="text-sm text-muted-foreground">
+            {pagination.total
+              ? `Showing ${(page - 1) * pagination.pageSize + 1}–${Math.min(
+                  page * pagination.pageSize,
+                  pagination.total
+                )} of ${pagination.total}`
+              : 'No users to display'}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={loading || page <= 1}
+              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span className="text-sm text-muted-foreground">
+              Page {page} of {pagination.totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setPage((current) =>
+                  Math.min(pagination.totalPages, current + 1)
+                )
+              }
+              disabled={loading || page >= pagination.totalPages}
+              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {createDialogOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-user-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <section className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div>
+              <h2 id="create-user-title" className="text-xl font-semibold">Create user</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Create a staff account and assign its initial role.
+              </p>
+            </div>
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            <form className="grid gap-3 sm:grid-cols-2" onSubmit={createUser}>
+              <label className="text-sm">First name
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.firstName}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, firstName: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Last name
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.lastName}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, lastName: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Email
+                <input
+                  type="email"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.email}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, email: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Phone (optional)
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.phone}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, phone: event.target.value }))
+                  }
+                />
+              </label>
+              <label className="text-sm">Temporary password
+                <input
+                  type="password"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.password}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, password: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Role
+                <select
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={form.role}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, role: event.target.value }))
+                  }
+                >
+                  <option value="admin">Admin</option>
+                  <option value="finance">Finance</option>
+                  {currentUserRole === 'superadmin' ? (
+                    <option value="superadmin">Superadmin</option>
+                  ) : null}
+                </select>
+              </label>
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateDialogOpen(false)}
+                  disabled={saving}
+                  className="rounded-lg border border-border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {saving ? 'Creating…' : 'Create user'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
+
+      {editingUser ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-user-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <section className="w-full max-w-xl space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div>
+              <h2 id="edit-user-title" className="text-xl font-semibold">Edit user details</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Current role: <span className="font-semibold">{editingUser.role || 'member'}</span>
+              </p>
+            </div>
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            <form className="grid gap-3 sm:grid-cols-2" onSubmit={updateUser}>
+              <label className="text-sm">First name
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={editForm.firstName}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, firstName: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Last name
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={editForm.lastName}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, lastName: event.target.value }))
+                  }
+                  required
+                />
+              </label>
+              <label className="text-sm">Email
+                <input
+                  type="email"
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={editForm.email}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, email: event.target.value }))
+                  }
+                  required={!['branch_admin', 'branch_observer'].includes(editingUser.role)}
+                />
+              </label>
+              <label className="text-sm">Phone
+                <input
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                  value={editForm.phone}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, phone: event.target.value }))
+                  }
+                />
+              </label>
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  disabled={actingId === String(editingUser._id)}
+                  className="rounded-lg border border-border px-4 py-2 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actingId === String(editingUser._id)}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {actingId === String(editingUser._id) ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
+
+      {deleteTarget ? (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-user-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <section className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div>
+              <h2 id="delete-user-title" className="text-xl font-semibold">Delete this user?</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {deleteTarget.name || deleteTarget.email || deleteTarget.username} · {deleteTarget.role || 'member'}
+              </p>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              A one-time code will be sent to your signed-in superadmin email.
+              It expires in 30 minutes and is required to permanently delete this account.
+            </p>
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            {deleteCodeSent ? (
+              <>
+              <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+                OTP sent. Check your superadmin email.
+              </p>
+              <label className="block text-sm">
+                Six-digit email OTP
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={deleteCode}
+                  onChange={(event) =>
+                    setDeleteCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                  }
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 font-mono"
+                />
+              </label>
+              </>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteCode('');
+                  setDeleteCodeSent(false);
+                }}
+                disabled={sendingDeleteOtp || confirmingDelete}
+                className="rounded-lg border border-border px-4 py-2 text-sm"
+              >
+                Cancel
+              </button>
+              {!deleteCodeSent ? (
+                <button
+                  type="button"
+                  onClick={requestDeleteOtp}
+                  disabled={sendingDeleteOtp}
+                  className="rounded-lg border border-border px-4 py-2 text-sm font-medium disabled:opacity-60"
+                >
+                  {sendingDeleteOtp ? 'Sending OTP…' : 'Send email OTP'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={requestDeleteOtp}
+                    disabled={sendingDeleteOtp || confirmingDelete}
+                    className="rounded-lg border border-border px-4 py-2 text-sm disabled:opacity-60"
+                  >
+                    {sendingDeleteOtp ? 'Sending…' : 'Resend OTP'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteUser}
+                    disabled={confirmingDelete || deleteCode.length !== 6}
+                    className="rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-destructive-foreground disabled:opacity-60"
+                  >
+                    {confirmingDelete ? 'Deleting…' : 'Verify and delete'}
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {loading ? <p className="text-sm text-muted-foreground">Loading users…</p> : null}
     </div>
   );
 }
