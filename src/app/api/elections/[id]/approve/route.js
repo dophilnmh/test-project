@@ -251,6 +251,10 @@ export async function POST(_, { params }) {
       process.env.NEXTAUTH_URL || 'http://localhost:3000'
     );
     const signInUrl = new URL('/login', applicationUrl).toString();
+    const forgotPasswordUrl = new URL(
+      '/forgot-password',
+      applicationUrl
+    ).toString();
     const emailDelivery = await sendMailSafe({
       to: organizerEmail,
       subject: `Election request approved: ${pendingElection.electionName}`,
@@ -272,8 +276,9 @@ export async function POST(_, { params }) {
         `<p style="margin:0 0 8px">Email: <strong>${escapeHtml(organizerEmail)}</strong></p>`,
         temporaryPassword
           ? `<p style="margin:0 0 8px">Temporary password: <strong>${escapeHtml(temporaryPassword)}</strong></p><p style="margin:0 0 16px;color:#536176">Change this password after signing in.</p>`
-          : '<p style="margin:0 0 16px;color:#536176">Use your existing system account to sign in.</p>',
+          : `<p style="margin:0 0 16px;color:#536176">This email is linked to an existing account, so no new password was issued. Sign in with that account's password, or <a href="${escapeHtml(forgotPasswordUrl)}">reset your password</a> if you do not know it.</p>`,
         `<p style="margin:0 0 20px"><a href="${escapeHtml(signInUrl)}" style="display:inline-block;background:#1769aa;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Sign in to your account</a></p>`,
+        '<p style="margin:0 0 20px;color:#536176">The election activation code below is not your login password.</p>',
         '<h2 style="margin:24px 0 8px;font-size:17px">Election activation code</h2>',
         `<p style="margin:0 0 8px"><code style="display:inline-block;padding:10px 12px;background:#f1f5f9;border-radius:8px">${escapeHtml(activationCode)}</code></p>`,
         '<p style="margin:0 0 20px;color:#536176">This code is specific to this election and expires in 7 days.</p>',
@@ -292,7 +297,11 @@ export async function POST(_, { params }) {
         `Sign in at ${signInUrl}.`,
         ...(temporaryPassword
           ? [`Email: ${organizerEmail}`, `Temporary password: ${temporaryPassword}`, 'Change your password after signing in.']
-          : ['Use your existing system account to sign in.']),
+          : [
+              'No new password was issued because this email is linked to an existing account.',
+              `Use that account password, or reset it at ${forgotPasswordUrl}.`,
+            ]),
+        'The election activation code is not your login password.',
         `Election activation code: ${activationCode}`,
         `This code is specific to this election and expires in 7 days.`,
         `Request reference: ${pendingElection._id}`,
