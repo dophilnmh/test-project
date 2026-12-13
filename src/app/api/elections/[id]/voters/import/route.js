@@ -13,6 +13,7 @@ import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccou
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
+import { markVoterRegisterPendingReview } from '@/lib/electionVoterRegister';
 import { sendSmsSafe } from '@/lib/sms';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
@@ -234,6 +235,7 @@ export async function POST(req, { params }) {
         ])
       ).values(),
     ];
+    markVoterRegisterPendingReview(election);
     await election.save();
 
     let branchAccounts;

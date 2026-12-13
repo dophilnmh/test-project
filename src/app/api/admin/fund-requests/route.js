@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import connect from '@/app/utils/db';
 import FundRequest from '@/app/models/FundRequest';
 import FundApprovalToken from '@/app/models/FundApprovalToken';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
 import User from '@/app/models/User';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
@@ -186,6 +187,23 @@ export async function PATCH(req) {
         { success: false, message: 'Fund request not found' },
         { status: 404 }
       );
+    }
+
+    if (status === 'approved') {
+      const kycApproved = await OrganizerKyc.exists({
+        organizerId: request.organizerId,
+        status: 'approved',
+      });
+      if (!kycApproved) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'The organizer must complete KYC verification before a payout can be approved.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     request.reviewedByName = String(session.user.name || '').trim();

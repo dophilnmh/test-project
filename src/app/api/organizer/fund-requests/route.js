@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import Organizer from '@/app/models/Organizer';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
 import FundRequest from '@/app/models/FundRequest';
 import TicketOrder from '@/app/models/TicketOrder';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
@@ -239,6 +240,21 @@ export async function POST(req) {
       return NextResponse.json(
         { success: false, message: 'Organizer account not found' },
         { status: 404 }
+      );
+    }
+
+    const kycApproved = await OrganizerKyc.exists({
+      organizerId: organizer._id,
+      status: 'approved',
+    });
+    if (!kycApproved) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'Complete KYC verification and wait for approval before requesting a payout.',
+        },
+        { status: 409 }
       );
     }
 

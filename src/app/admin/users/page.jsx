@@ -19,6 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import ElectionOrganizerKycReview from '@/components/admin/ElectionOrganizerKycReview';
 
 const initialForm = {
   firstName: '',
@@ -412,6 +413,7 @@ export default function AdminUsersPage() {
               <option value="finance">Finance</option>
               <option value="superadmin">Superadmin</option>
               <option value="organizer">Organizer</option>
+              <option value="election_superadmin">Election organizer</option>
               <option value="branch_admin">Branch admin</option>
               <option value="branch_observer">Branch observer</option>
             </select>
@@ -471,6 +473,7 @@ export default function AdminUsersPage() {
                 <th scope="col" className="px-4 py-3">Phone</th>
                 <th scope="col" className="px-4 py-3">Role</th>
                 <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Election KYC</th>
                 <th scope="col" className="px-4 py-3">Joined</th>
                 <th scope="col" className="px-4 py-3">Last login</th>
                 <th scope="col" className="px-4 py-3">Login location</th>
@@ -539,6 +542,17 @@ export default function AdminUsersPage() {
                         {user.status || 'Active'}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      {role === 'election_superadmin' ? (
+                        <ElectionOrganizerKycReview
+                          user={user}
+                          canReview={currentUserRole === 'superadmin'}
+                          onReviewed={() => loadUsers(page)}
+                        />
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       {displayDate(user.registrationDate || user.createdAt)}
                     </td>
@@ -601,7 +615,7 @@ export default function AdminUsersPage() {
               {!loading && users.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={currentUserRole === 'superadmin' ? 10 : 9}
+                    colSpan={currentUserRole === 'superadmin' ? 11 : 10}
                     className="px-4 py-10 text-center text-muted-foreground"
                   >
                     No users match these search and filter options.

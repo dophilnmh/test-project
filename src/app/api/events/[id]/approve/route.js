@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import Event from '@/app/models/Event';
 import Organizer from '@/app/models/Organizer';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
@@ -86,6 +87,26 @@ export async function POST(req, context) {
         },
         { status: 400 }
       );
+    }
+
+    if (
+      action === 'approve' &&
+      String(existing.submittedByRole || '').toLowerCase() === 'organizer'
+    ) {
+      const verified = await OrganizerKyc.exists({
+        organizerId: existing.organizerId,
+        status: 'approved',
+      });
+      if (!verified) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'The organizer must complete KYC verification before this event can be published.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     if (

@@ -12,6 +12,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import OrganizerKycReviewDialog from '@/components/admin/OrganizerKycReviewDialog';
 
 function formatDate(value) {
   if (!value) return '-';
@@ -45,6 +46,8 @@ export default function AdminOrganizersPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedIds, setSelectedIds] = useState([]);
   const [canDeleteOrganizers, setCanDeleteOrganizers] = useState(false);
+  const [canReviewKyc, setCanReviewKyc] = useState(false);
+  const [reviewingOrganizer, setReviewingOrganizer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -87,6 +90,7 @@ export default function AdminOrganizersPage() {
 
         setOrganizers(data.organizers || []);
         setCanDeleteOrganizers(Boolean(data.canDeleteOrganizers));
+        setCanReviewKyc(Boolean(data.canReviewKyc));
         setPagination(
           data.pagination || {
             page: 1,
@@ -567,6 +571,23 @@ export default function AdminOrganizersPage() {
                 </div>
               </div>
 
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted-foreground">KYC:</span>
+                <strong className="capitalize">
+                  {String(organizer.kycStatus || 'not_submitted').replaceAll('_', ' ')}
+                </strong>
+                {canReviewKyc && organizer.kycStatus !== 'not_submitted' ? (
+                  <button
+                    type="button"
+                    onClick={() => setReviewingOrganizer(organizer)}
+                    disabled={updating}
+                    className="rounded-md border border-primary/40 px-3 py-1.5 text-xs font-semibold text-primary disabled:opacity-50"
+                  >
+                    {organizer.kycStatus === 'pending' ? 'Review KYC' : 'View KYC'}
+                  </button>
+                ) : null}
+              </div>
+
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => updateStatus([organizer.id], 'active')}
@@ -649,6 +670,21 @@ export default function AdminOrganizersPage() {
           </button>
         </div>
       </section>
+      {canReviewKyc && reviewingOrganizer ? (
+        <OrganizerKycReviewDialog
+          organizer={reviewingOrganizer}
+          onClose={() => setReviewingOrganizer(null)}
+          onReviewed={() =>
+            loadOrganizers({
+              page: pagination.page,
+              q: query,
+              status: statusFilter,
+              limit: pageSize,
+              silent: true,
+            })
+          }
+        />
+      ) : null}
     </section>
   );
 }

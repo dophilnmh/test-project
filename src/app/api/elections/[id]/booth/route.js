@@ -130,9 +130,20 @@ export async function POST(req, { params }) {
     const body = await req.json();
     const membershipId = String(body?.membershipId || '').trim();
     const fullName = String(body?.fullName || '').trim();
-    if (!membershipId || membershipId.length > 100 || !fullName || fullName.length > 120) {
+    const className = String(body?.className || '').trim();
+    if (
+      !membershipId ||
+      membershipId.length > 100 ||
+      !fullName ||
+      fullName.length > 120 ||
+      !className ||
+      className.length > 100
+    ) {
       return NextResponse.json(
-        { success: false, message: "Enter the voter's admission number and full name." },
+        {
+          success: false,
+          message: "Enter the voter's admission number, full name, and class.",
+        },
         { status: 400 }
       );
     }
@@ -169,6 +180,8 @@ export async function POST(req, { params }) {
       (item) =>
         item.membershipId.toLowerCase() === membershipId.toLowerCase() &&
         normalizeVoterName(item.name) === normalizeVoterName(fullName) &&
+        String(item.className || '').trim().toLowerCase() ===
+          className.toLowerCase() &&
         branchName &&
         [item.branch, item.className].some(
           (value) => String(value || '').trim().toLowerCase() === branchName

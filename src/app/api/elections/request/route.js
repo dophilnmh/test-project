@@ -18,19 +18,6 @@ import {
 
 const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-function phoneMatchPattern(value) {
-  const digits = String(value || '').replace(/\D/g, '');
-  const variants = new Set([digits]);
-  if (digits.startsWith('0') && digits.length === 10) {
-    variants.add(`254${digits.slice(1)}`);
-  } else if (digits.startsWith('254') && digits.length === 12) {
-    variants.add(`0${digits.slice(3)}`);
-  }
-  return [...variants]
-    .map((variant) => `^\\D*${variant.split('').join('\\D*')}\\D*$`)
-    .join('|');
-}
-
 export async function POST(req) {
   try {
     const body = await req.json();
@@ -136,38 +123,6 @@ export async function POST(req) {
     }
 
     await connect();
-    const requestMarker = {
-      requestAccessTokenHash: { $exists: true, $ne: '' },
-    };
-    const [existingEmailRequest, existingPhoneRequest] = await Promise.all([
-      Election.exists({
-        ...requestMarker,
-        createdByEmail: organizerEmail,
-      }),
-      Election.exists({
-        ...requestMarker,
-        organizerPhone: { $regex: phoneMatchPattern(organizerPhone) },
-      }),
-    ]);
-    const duplicateContactErrors = {};
-    if (existingEmailRequest) {
-      duplicateContactErrors.organizerEmail =
-        'This email has already been used for an election request.';
-    }
-    if (existingPhoneRequest) {
-      duplicateContactErrors.organizerPhone =
-        'This phone number has already been used for an election request.';
-    }
-    if (Object.keys(duplicateContactErrors).length) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Use contact details that have not been used for another request.',
-          fieldErrors: duplicateContactErrors,
-        },
-        { status: 409 }
-      );
-    }
 
     const electionPackage = await ElectionPackage.findOne({
       _id: packageId,

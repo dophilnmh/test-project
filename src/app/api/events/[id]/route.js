@@ -4,6 +4,7 @@ import connect from '@/app/utils/db';
 import Event from '@/app/models/Event';
 import { normalizeCompetitionCategories } from '@/lib/competitionCategories';
 import Organizer from '@/app/models/Organizer';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
 import { auth } from '@/app/auth';
 import { parseDateTime } from '@/lib/dateTime';
 
@@ -502,6 +503,27 @@ export async function PATCH(req, context) {
         { success: false, message: 'Event not found' },
         { status: 404 }
       );
+    }
+
+    if (
+      hasStatusUpdate &&
+      nextStatus === 'approved' &&
+      String(existing.submittedByRole || '').toLowerCase() === 'organizer'
+    ) {
+      const verified = await OrganizerKyc.exists({
+        organizerId: existing.organizerId,
+        status: 'approved',
+      });
+      if (!verified) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'The organizer must complete KYC verification before this event can be published.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     if (hasTicketEventUpdate || (hasStatusUpdate && nextStatus === 'approved' && existing.eventType === 'competition')) {

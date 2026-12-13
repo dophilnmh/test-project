@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import User from '@/app/models/User';
+import ElectionOrganizerKyc from '@/app/models/ElectionOrganizerKyc';
 import UserDeleteOtp from '@/app/models/UserDeleteOtp';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
@@ -80,6 +81,7 @@ export async function GET(req) {
       'finance',
       'superadmin',
       'organizer',
+      'election_superadmin',
       'branch_admin',
       'branch_observer',
     ];
@@ -139,6 +141,26 @@ export async function GET(req) {
         'name firstName lastName email username phone role status notificationPhone registrationDate createdAt registeredByAdmin lastLoginAt lastLoginLocation'
       )
       .lean();
+    if (ensureSuperadmin(session)) {
+      const electionOrganizerIds = users
+        .filter((user) => user.role === 'election_superadmin')
+        .map((user) => user._id);
+      const kycRecords = electionOrganizerIds.length
+        ? await ElectionOrganizerKyc.find({
+            userId: { $in: electionOrganizerIds },
+          })
+            .select('userId status')
+            .lean()
+        : [];
+      const kycByUserId = new Map(
+        kycRecords.map((record) => [String(record.userId), record.status])
+      );
+      for (const user of users) {
+        if (user.role === 'election_superadmin') {
+          user.kycStatus = kycByUserId.get(String(user._id)) || 'not_submitted';
+        }
+      }
+    }
 
     return NextResponse.json({
       success: true,
@@ -610,6 +632,9 @@ export async function DELETE(req) {
       );
     }
 
+    await ElectionOrganizerKyc.deleteMany({
+      userId: { $in: userIds },
+    });
     const deletedUsers = await User.deleteMany({ _id: { $in: userIds } });
     if (!deletedUsers.deletedCount) {
       return NextResponse.json(

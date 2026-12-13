@@ -12,6 +12,7 @@ import {
   Trash2,
   UserCog,
 } from 'lucide-react';
+import OrganizerKycPanel from '@/components/organizer/OrganizerKycPanel';
 
 function emptyTicketType() {
   return {
@@ -213,6 +214,8 @@ export default function OrganizerSettingsPage() {
           assign promoters with limited access permissions.
         </p>
       </header>
+
+      <OrganizerKycPanel />
 
       <section className="rounded-2xl border border-border bg-card/80 p-5">
         <div className="flex items-center justify-between gap-4">

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import connect from '@/app/utils/db';
 import Organizer from '@/app/models/Organizer';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
 import Event from '@/app/models/Event';
 import User from '@/app/models/User';
 import { auth } from '@/app/auth';
@@ -97,32 +98,41 @@ export async function GET(req) {
 
     const organizerIds = organizers.map((item) => item._id);
 
-    const eventCounts = await Event.aggregate([
-      {
-        $match: {
-          organizerId: { $in: organizerIds },
-        },
-      },
-      {
-        $group: {
-          _id: '$organizerId',
-          totalEvents: { $sum: 1 },
-          approvedEvents: {
-            $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] },
-          },
-          pendingEvents: {
-            $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+    const [eventCounts, kycRecords] = await Promise.all([
+      Event.aggregate([
+        {
+          $match: {
+            organizerId: { $in: organizerIds },
           },
         },
-      },
+        {
+          $group: {
+            _id: '$organizerId',
+            totalEvents: { $sum: 1 },
+            approvedEvents: {
+              $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] },
+            },
+            pendingEvents: {
+              $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      OrganizerKyc.find({ organizerId: { $in: organizerIds } })
+        .select('organizerId status submittedAt')
+        .lean(),
     ]);
 
     const countsByOrganizerId = new Map(
       eventCounts.map((item) => [String(item._id), item])
     );
+    const kycByOrganizerId = new Map(
+      kycRecords.map((item) => [String(item.organizerId), item])
+    );
 
     const rows = organizers.map((organizer) => {
       const counts = countsByOrganizerId.get(String(organizer._id));
+      const kyc = kycByOrganizerId.get(String(organizer._id));
 
       return {
         id: String(organizer._id),
@@ -133,6 +143,8 @@ export async function GET(req) {
         county: organizer.county || '',
         subCounty: organizer.subCounty || '',
         status: organizer.status || 'active',
+        kycStatus: kyc?.status || 'not_submitted',
+        kycSubmittedAt: kyc?.submittedAt || null,
         createdAt: organizer.createdAt,
         totalEvents: counts?.totalEvents || 0,
         approvedEvents: counts?.approvedEvents || 0,
@@ -169,6 +181,7 @@ export async function GET(req) {
         totalEvents: totalEventsAllOrganizers,
       },
       canDeleteOrganizers: session.user.role === 'superadmin',
+      canReviewKyc: session.user.role === 'superadmin',
     });
   } catch (error) {
     return NextResponse.json(
@@ -422,6 +435,9 @@ export async function DELETE(req) {
     await Promise.all([
       Organizer.deleteMany({
         _id: { $in: organizers.map((item) => item._id) },
+      }),
+      OrganizerKyc.deleteMany({
+        organizerId: { $in: organizers.map((item) => item._id) },
       }),
       User.deleteMany({ email: { $in: organizerEmails }, role: 'organizer' }),
     ]);

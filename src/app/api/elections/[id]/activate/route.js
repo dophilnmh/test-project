@@ -5,7 +5,15 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import ElectionOrganizerKyc from '@/app/models/ElectionOrganizerKyc';
+import Organizer from '@/app/models/Organizer';
+import OrganizerKyc from '@/app/models/OrganizerKyc';
+import User from '@/app/models/User';
 import { getSMSBalance, hasSMSCredits } from '@/lib/smsBalance';
+import {
+  getVoterDeliveryValidation,
+  getVoterRegisterFingerprint,
+} from '@/lib/electionVoterRegister';
 import {
   duplicatePostsMessage,
   findDuplicatePostNames,
@@ -51,7 +59,7 @@ export async function POST(req, { params }) {
 
     await connect();
     const assignedElection = await Election.findById(id)
-      .select('+voters.votingCodeHash')
+      .select('+voters.votingCodeHash +voterRegisterFingerprint')
       .lean();
     if (
       !assignedElection ||
@@ -63,6 +71,71 @@ export async function POST(req, { params }) {
           message: 'Only the assigned Election Super Admin can activate this election.',
         },
         { status: 403 }
+      );
+    }
+    const voterRegisterFingerprint = getVoterRegisterFingerprint(
+      assignedElection.voters
+    );
+    if (
+      !assignedElection.voters?.length ||
+      assignedElection.voterRegisterStatus !== 'approved' ||
+      assignedElection.voterRegisterFingerprint !== voterRegisterFingerprint
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'The voter register must be independently checked against the institution’s official roster before activation.',
+        },
+        { status: 409 }
+      );
+    }
+    let assignedOrganizerUser = assignedElection.electionSuperAdminId
+      ? { _id: assignedElection.electionSuperAdminId }
+      : await User.findOne({
+          role: 'election_superadmin',
+          $expr: {
+            $eq: [
+              { $toLower: '$email' },
+              normalizeEmail(assignedElection.electionSuperAdminEmail),
+            ],
+          },
+        })
+          .select('_id')
+          .lean();
+    let organizerKycApproved = assignedOrganizerUser
+      ? Boolean(
+          await ElectionOrganizerKyc.exists({
+            userId: assignedOrganizerUser._id,
+            status: 'approved',
+          })
+        )
+      : false;
+    if (!assignedOrganizerUser) {
+      const eventOrganizer = await Organizer.findOne({
+        $expr: {
+          $eq: [
+            { $toLower: '$email' },
+            normalizeEmail(assignedElection.electionSuperAdminEmail),
+          ],
+        },
+      }).select('_id');
+      organizerKycApproved = Boolean(
+        eventOrganizer &&
+          (await OrganizerKyc.exists({
+            organizerId: eventOrganizer._id,
+            status: 'approved',
+          }))
+      );
+    }
+    if (!organizerKycApproved) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'The assigned Election Organizer must submit KYC and receive Super Admin approval before activation.',
+        },
+        { status: 409 }
       );
     }
     const duplicatePostNames = findDuplicatePostNames(assignedElection.posts);
@@ -79,11 +152,7 @@ export async function POST(req, { params }) {
         assignedElection.posts.some(
           (post) => !Array.isArray(post.candidates) || post.candidates.length < 2
         ) ||
-        !assignedElection.voters?.length ||
-        assignedElection.voters.some(
-          (voter) =>
-            !voter.votingCodeHash || !voter.email || !voter.phone
-        )
+        assignedElection.voters.some((voter) => !voter.votingCodeHash)
       )
     ) {
       return NextResponse.json(
@@ -95,27 +164,48 @@ export async function POST(req, { params }) {
         { status: 409 }
       );
     }
-    let smsBalance;
-    try {
-      smsBalance = await getSMSBalance();
-    } catch (error) {
+    const deliveryValidation = getVoterDeliveryValidation(
+      assignedElection.voters,
+      assignedElection.physicalVotingEnabled
+    );
+    if (
+      assignedElection.voters.some((voter) => !voter.votingCodeHash) ||
+      deliveryValidation.invalidVoterContact
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: `SMS balance must be verified before activation. ${error.message}`,
-        },
-        { status: 503 }
-      );
-    }
-    if (!hasSMSCredits(smsBalance)) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            'This election cannot be activated because the SMS balance is zero. Top up SMS credits to deliver voter codes, then try again.',
+          message: assignedElection.physicalVotingEnabled
+            ? 'Every voter needs a class; provide both a valid email and phone for online voting, or leave both blank for booth-only voting.'
+            : 'Every voter needs a valid email address and phone number for online voting.',
         },
         { status: 409 }
       );
+    }
+
+    if (deliveryValidation.requiresSmsCredits) {
+      let smsBalance;
+      try {
+        smsBalance = await getSMSBalance();
+      } catch (error) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `SMS balance must be verified before activation. ${error.message}`,
+          },
+          { status: 503 }
+        );
+      }
+      if (!hasSMSCredits(smsBalance)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'This election cannot be activated because the SMS balance is zero. Top up SMS credits to deliver voter codes, then try again.',
+          },
+          { status: 409 }
+        );
+      }
     }
 
     activatedAt = new Date();
@@ -124,6 +214,8 @@ export async function POST(req, { params }) {
         _id: id,
         status: 'approved',
         activationCodeExpiresAt: { $gt: new Date() },
+        voterRegisterStatus: 'approved',
+        voterRegisterFingerprint,
         $or: [
           { electionSuperAdminId: session.user.id },
           {

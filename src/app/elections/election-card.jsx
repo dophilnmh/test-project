@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
+import ElectionVoterRegisterReview from '@/components/admin/ElectionVoterRegisterReview';
 import {
   canManageElection,
   canReviewCandidateApplication,
@@ -76,6 +77,7 @@ export default function ElectionCard({
   const [postsText, setPostsText] = useState('');
   const [boothMembershipId, setBoothMembershipId] = useState('');
   const [boothFullName, setBoothFullName] = useState('');
+  const [boothClassName, setBoothClassName] = useState('');
   const [boothAccess, setBoothAccess] = useState(null);
 
   const branchUser = isBranchUser(currentUser);
@@ -319,6 +321,7 @@ export default function ElectionCard({
           body: JSON.stringify({
             membershipId: boothMembershipId,
             fullName: boothFullName,
+            className: boothClassName,
           }),
         })
       )
@@ -327,6 +330,7 @@ export default function ElectionCard({
       setBoothAccess(data);
       setBoothMembershipId('');
       setBoothFullName('');
+      setBoothClassName('');
     }
   }
 
@@ -1158,6 +1162,25 @@ export default function ElectionCard({
               Duplicate names and Member Nos are rejected;
               supplied email addresses and phone numbers must also be unique.
             </p>
+            <p className="mt-2 text-sm">
+              Official roster review:{' '}
+              <strong>{statusLabel(election.voterRegisterStatus || 'not_submitted')}</strong>.
+              {' '}Activation requires an independent Super Admin check against the
+              institution&apos;s official roster. Any voter-register edit requires a new
+              review.
+            </p>
+            {election.voterRegisterStatus === 'rejected' &&
+            election.voterRegisterReviewNote ? (
+              <p className="mt-2 text-sm text-destructive">
+                Review feedback: {election.voterRegisterReviewNote}
+              </p>
+            ) : null}
+            {election.voterRegisterStatus === 'not_submitted' &&
+            election.voters?.length ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Upload the existing voter list again to submit it for independent review.
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -1191,7 +1214,11 @@ export default function ElectionCard({
             <h4 className="font-semibold">Physical voting booths</h4>
             <p className="mt-1 text-sm text-muted-foreground">
               When enabled, voters without phone or email can vote at a private booth.
-              Booth and online voting share the same voter register and one-vote checks.
+              A booth official checks the pupil in person against the independently
+              approved school register using admission number and class, then issues a
+              short-lived single-use code. The booth is private: officials cannot see
+              the voter&apos;s selections. Booth and online voting share the same
+              voter register and one-vote checks.
             </p>
           </div>
           {canImportVoters ? (
@@ -1213,6 +1240,13 @@ export default function ElectionCard({
             </p>
           )}
         </section>
+      ) : null}
+
+      {isPlatformOwner ? (
+        <ElectionVoterRegisterReview
+          election={election}
+          onReviewed={onRefresh}
+        />
       ) : null}
 
       {manager || branchUser ? (
@@ -1485,6 +1519,15 @@ export default function ElectionCard({
                   required
                   value={boothFullName}
                   onChange={(event) => setBoothFullName(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm">
+                Class
+                <input
+                  required
+                  value={boothClassName}
+                  onChange={(event) => setBoothClassName(event.target.value)}
                   className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
                 />
               </label>

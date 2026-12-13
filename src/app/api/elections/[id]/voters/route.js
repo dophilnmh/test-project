@@ -14,6 +14,7 @@ import {
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { provisionVoterCode } from '@/lib/electionAccounts';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
+import { markVoterRegisterPendingReview } from '@/lib/electionVoterRegister';
 
 function safeVoter(
   voter,
@@ -255,6 +256,7 @@ export async function POST(req, { params }) {
         votingCodeFingerprint: code.fingerprint,
         encryptedVotingCode: code.encryptedCode,
       });
+      markVoterRegisterPendingReview(election);
       await election.save();
       await ElectionAuditLog.create({
         electionId: election._id,
@@ -336,6 +338,7 @@ export async function POST(req, { params }) {
       }
     }
 
+    markVoterRegisterPendingReview(election);
     await election.save();
     await ElectionAuditLog.create({
       electionId: election._id,
