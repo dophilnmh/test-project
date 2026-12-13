@@ -886,7 +886,21 @@ export async function POST(req) {
         }
       } else {
         const event = await Event.findById(meta.eventId);
-        const tier = event.tiers.find((item) => item.name === meta.tierName);
+        if (!event) {
+          return NextResponse.json(
+            { success: false, message: 'Event not found for this payment.' },
+            { status: 404 }
+          );
+        }
+        const tier = (event.tiers || []).find(
+          (item) => item.name === meta.tierName
+        );
+        if (!tier) {
+          return NextResponse.json(
+            { success: false, message: 'Ticket tier not found for this payment.' },
+            { status: 404 }
+          );
+        }
         const commissionPercent = Number(meta.commissionPercent ?? 20);
         const platformCommissionAmount = Math.round(
           amount * (commissionPercent / 100)
@@ -1254,7 +1268,21 @@ export async function POST(req) {
       });
     } else {
       const event = await Event.findById(meta.eventId);
-      const tier = event.tiers.find((item) => item.name === meta.tierName);
+      if (!event) {
+        return NextResponse.json(
+          { success: false, message: 'Event not found for this payment.' },
+          { status: 404 }
+        );
+      }
+      const tier = (event.tiers || []).find(
+        (item) => item.name === meta.tierName
+      );
+      if (!tier) {
+        return NextResponse.json(
+          { success: false, message: 'Ticket tier not found for this payment.' },
+          { status: 404 }
+        );
+      }
       const commissionPercent = Number(meta.commissionPercent ?? 20);
       const platformCommissionAmount = Math.round(
         amount * (commissionPercent / 100)

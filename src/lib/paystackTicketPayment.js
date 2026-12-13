@@ -38,14 +38,6 @@ export async function finalizePaystackTicket(reference) {
     method: 'paystack',
   });
   if (electionPayment) {
-    if (electionPayment.status === 'paid') {
-      return {
-        success: true,
-        paid: true,
-        paymentType: 'election_hosting',
-        order: electionPayment,
-      };
-    }
     const confirmedPayment = await finalizeElectionPaystackPayment(reference);
     return {
       success: Boolean(confirmedPayment),

@@ -10,6 +10,7 @@ import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
 import Organizer from '@/app/models/Organizer';
 import User from '@/app/models/User';
 import {
+  candidateApplicationsForBranch,
   canManageElection,
   canViewElection,
   isBranchUser,
@@ -17,6 +18,7 @@ import {
   normalizeEmail,
   normalizeElectionPayload,
 } from '@/lib/elections';
+import { syncElectionSchedule } from '@/lib/electionSchedule';
 
 function hashCode(code) {
   return createHash('sha256').update(String(code)).digest('hex');
@@ -31,7 +33,12 @@ function branchElectionSummary(election, user) {
     electionDate: election.electionDate,
     status: election.status,
     votingStatus: election.votingStatus,
+    physicalVotingEnabled: election.physicalVotingEnabled,
     branches: [user.branchName],
+    candidateApplications: candidateApplicationsForBranch(
+      election.candidateApplications,
+      user.branchName
+    ),
   };
 }
 
@@ -54,7 +61,7 @@ export async function GET(_, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id).lean();
+    const election = await Election.findById(id);
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found' },
@@ -68,9 +75,10 @@ export async function GET(_, { params }) {
       );
     }
 
+    await syncElectionSchedule(election);
     return NextResponse.json({
       success: true,
-      election: branchElectionSummary(election, session.user),
+      election: branchElectionSummary(election.toObject(), session.user),
     });
   } catch (error) {
     return NextResponse.json(

@@ -62,6 +62,37 @@ export const isElectionSuperAdmin = (user, election) => {
 export const canManageElection = (user, election) =>
   isPlatformOwner(user) || isElectionSuperAdmin(user, election);
 
+export function canReviewCandidateApplication(user, election, application) {
+  if (canManageElection(user, election)) return true;
+  const branchName = String(user?.branchName || '').trim().toLowerCase();
+  return Boolean(
+    user?.role === 'branch_admin' &&
+      String(user.electionId || '') === String(election?._id || '') &&
+      branchName &&
+      branchName === String(application?.branch || '').trim().toLowerCase()
+  );
+}
+
+export function candidateApplicationsForBranch(applications, branchName) {
+  const branch = String(branchName || '').trim().toLowerCase();
+  if (!branch) return [];
+  return (Array.isArray(applications) ? applications : [])
+    .filter(
+      (application) =>
+        String(application?.branch || '').trim().toLowerCase() === branch
+    )
+    .map((application) => ({
+      _id: String(application._id),
+      fullName: application.fullName,
+      photoUrl: application.photoUrl,
+      logoUrl: application.logoUrl,
+      slogan: application.slogan || '',
+      branch: application.branch,
+      postName: application.postName,
+      status: application.status,
+    }));
+}
+
 export const canViewElection = (user, election) => {
   if (isPlatformOwner(user)) return true;
   if (isBranchUser(user)) {

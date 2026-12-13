@@ -43,9 +43,12 @@ function validateVoterRows(headerValues, dataRows) {
     'membershipno',
     'membershipnumber',
     'membershipid',
-    'memberid'
+    'memberid',
+    'admissionno',
+    'admissionnumber'
   );
   const branchColumn = firstHeader('branch', 'branchname');
+  const classColumn = firstHeader('class', 'classname', 'grade', 'form');
   const emailColumn = firstHeader(
     'email',
     'emailaddress',
@@ -67,10 +70,10 @@ function validateVoterRows(headerValues, dataRows) {
   if (
     nameColumn === undefined ||
     memberNumberColumn === undefined ||
-    branchColumn === undefined
+    (branchColumn === undefined && classColumn === undefined)
   ) {
     throw new Error(
-      'Required workbook headers are Name, Member No, and Branch. Email and Phone are optional columns.'
+      'Required workbook headers are Name and Member No, plus Branch or Class. Email and Phone are optional columns.'
     );
   }
 
@@ -86,6 +89,8 @@ function validateVoterRows(headerValues, dataRows) {
       name: String(row[nameColumn] || '').trim(),
       membershipId: String(row[memberNumberColumn] || '').trim(),
       branch: String(row[branchColumn] || '').trim(),
+      className:
+        classColumn === undefined ? '' : String(row[classColumn] || '').trim(),
       email:
         emailColumn === undefined
           ? ''
@@ -97,10 +102,14 @@ function validateVoterRows(headerValues, dataRows) {
       !voter.name &&
       !voter.membershipId &&
       !voter.branch &&
+      !voter.className &&
       !voter.email &&
       !voter.phone
     ) {
       continue;
+    }
+    if (!voter.branch && voter.className) {
+      voter.branch = voter.className;
     }
     if (!voter.name || !voter.membershipId || !voter.branch) {
       throw new Error(

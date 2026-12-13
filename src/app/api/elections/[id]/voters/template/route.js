@@ -27,7 +27,7 @@ export async function GET(_, { params }) {
 
     await connect();
     const election = await Election.findById(id).select(
-      'electionName electionSuperAdminId electionSuperAdminEmail'
+      'electionName electionSuperAdminId electionSuperAdminEmail physicalVotingEnabled'
     );
     if (!election) {
       return NextResponse.json(
@@ -46,16 +46,21 @@ export async function GET(_, { params }) {
     const votersSheet = workbook.addWorksheet('Voters');
     votersSheet.columns = [
       { header: 'Name', key: 'name', width: 30 },
-      { header: 'Member No', key: 'memberNo', width: 20 },
+      {
+        header: election.physicalVotingEnabled ? 'Admission No' : 'Member No',
+        key: 'memberNo',
+        width: 20,
+      },
       { header: 'Branch', key: 'branch', width: 24 },
+      { header: 'Class', key: 'className', width: 20 },
       { header: 'Email', key: 'email', width: 32 },
       { header: 'Phone', key: 'phone', width: 20 },
     ];
-    votersSheet.addRow(['', '', '', '', '']);
+    votersSheet.addRow(['', '', '', '', '', '']);
     votersSheet.getRow(1).font = { bold: true };
     votersSheet.getRow(2).height = 20;
     votersSheet.views = [{ state: 'frozen', ySplit: 1 }];
-    votersSheet.autoFilter = 'A1:E1';
+    votersSheet.autoFilter = 'A1:F1';
     for (const column of votersSheet.columns) {
       column.numFmt = '@';
     }
@@ -65,10 +70,20 @@ export async function GET(_, { params }) {
       ['Voter workbook instructions'],
       ['Enter one voter per row on the Voters sheet, starting at row 2.'],
       ['Keep the column headings exactly as provided.'],
-      ['Name, Member No, and Branch are required for every voter.'],
+      [
+        election.physicalVotingEnabled
+          ? 'Name, Member No, and Class are required; Branch can be left blank to use Class as the branch.'
+          : 'Name, Member No, and Branch are required for every voter.',
+      ],
+      [
+        election.physicalVotingEnabled
+          ? 'Class is required because physical booth voting is enabled.'
+          : 'Class is optional unless physical booth voting is enabled.',
+      ],
       ['Full names and Member No values must be unique within this workbook.'],
       ['Email addresses and phone numbers must also be unique when supplied.'],
-      ['Email and Phone may be required by the election hosting package.'],
+      ['Email and Phone are required by the hosting package unless physical booth voting is enabled.'],
+      ['For booth-only voters, enter both Email and Phone as blank.'],
       ['When supplied, Email and Phone must use valid formats.'],
       ['Do not add sample voter data; the downloaded Voters sheet is blank.'],
     ]);

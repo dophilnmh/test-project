@@ -12,6 +12,7 @@ describe('parseVoterCsv', () => {
         name: 'Jane, A. Doe',
         membershipId: 'M-1',
         branch: 'Nairobi',
+        className: '',
         email: 'jane@example.com',
         phone: '0712345678',
       },
@@ -73,5 +74,26 @@ describe('parseVoterCsv', () => {
       () => parseVoterCsv(duplicateRows[2].join('\n')),
       /Duplicate phone number/
     );
+  });
+
+  it('accepts admission numbers and classes without contact details', () => {
+    const [voter] = parseVoterCsv(
+      'Name,Admission No,Class,Email,Phone\nAvery Student,000123,Form 2,,'
+    );
+
+    assert.equal(voter.membershipId, '000123');
+    assert.equal(voter.className, 'Form 2');
+    assert.equal(voter.branch, 'Form 2');
+    assert.equal(voter.email, '');
+    assert.equal(voter.phone, '');
+  });
+
+  it('keeps an explicit branch while retaining the voter class', () => {
+    const [voter] = parseVoterCsv(
+      'Name,Member No,Branch,Class\nAvery Student,000123,North,Form 2'
+    );
+
+    assert.equal(voter.branch, 'North');
+    assert.equal(voter.className, 'Form 2');
   });
 });

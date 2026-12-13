@@ -45,6 +45,7 @@ const voterSchema = new Schema(
     email: { type: String, default: '', trim: true, lowercase: true },
     phone: { type: String, default: '', trim: true },
     branch: { type: String, default: '', trim: true },
+    className: { type: String, default: '', trim: true },
     votingCodeHash: { type: String, default: '', select: false },
     votingCodeFingerprint: { type: String, default: undefined, select: false },
     encryptedVotingCode: { type: String, default: undefined, select: false },
@@ -58,6 +59,23 @@ const voterSchema = new Schema(
     votingCodeLockedUntil: { type: Date, default: null },
     votingSessionHash: { type: String, default: undefined, select: false },
     votingSessionExpiresAt: { type: Date, default: null, select: false },
+    votingSessionMethod: {
+      type: String,
+      enum: ['online', 'booth'],
+      default: 'online',
+      select: false,
+    },
+    boothAccessCodeHash: { type: String, default: undefined, select: false },
+    boothAccessCodeFingerprint: {
+      type: String,
+      default: undefined,
+      select: false,
+    },
+    boothAccessCodeExpiresAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
   },
   { _id: false }
 );
@@ -90,6 +108,7 @@ const electionSchema = new Schema(
       index: true,
     },
     branches: { type: [String], default: [] },
+    physicalVotingEnabled: { type: Boolean, default: false },
     posts: { type: [postSchema], default: [] },
     candidateApplications: { type: [candidateApplicationSchema], default: [] },
     voters: { type: [voterSchema], default: [] },

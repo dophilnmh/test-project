@@ -244,7 +244,9 @@ export async function POST(req) {
           (await ElectionPayment.findOne({ checkoutRequestId }));
         const paidAmount = Number(findItemValue('Amount'));
         if (payment) {
-          if (paid && paidAmount === Number(payment.amount)) {
+          if (payment.status === 'paid') {
+            verifiedPaid = true;
+          } else if (paid && paidAmount === Number(payment.amount)) {
             await confirmElectionPayment(payment, {
               actorRole: 'mpesa',
               metadata: {

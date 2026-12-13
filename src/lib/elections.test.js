@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  canReviewCandidateApplication,
+  candidateApplicationsForBranch,
   getNextUnansweredPostIndex,
   normalizeElectionPayload,
 } from './elections.js';
+import {
+  getElectionVotingWindow,
+  isCandidateRegistrationClosed,
+  syncElectionSchedule,
+  votingWindowFilter,
+} from './electionSchedule.js';
 
 describe('getNextUnansweredPostIndex', () => {
   const posts = [
@@ -22,6 +30,149 @@ describe('getNextUnansweredPostIndex', () => {
       ),
       2
     );
+  });
+
+  describe('election schedule', () => {
+    it('uses the election date when a start time is not configured', () => {
+      const window = getElectionVotingWindow({
+        electionDate: '2027-01-10T09:00:00.000Z',
+      });
+
+      assert.equal(window.startAt.toISOString(), '2027-01-10T09:00:00.000Z');
+      assert.equal(window.endAt, null);
+    });
+
+    it('closes candidate registration at the scheduled start time', () => {
+      const election = {
+        electionStartAt: '2027-01-10T09:00:00.000Z',
+        votingStatus: 'closed',
+      };
+
+      assert.equal(
+        isCandidateRegistrationClosed(
+          election,
+          new Date('2027-01-10T09:00:00.000Z')
+        ),
+        true
+      );
+      assert.equal(
+        isCandidateRegistrationClosed(
+          election,
+          new Date('2027-01-10T08:59:59.999Z')
+        ),
+        false
+      );
+    });
+
+    it('guards vote writes with the configured start and end times', () => {
+      const filter = votingWindowFilter();
+
+      assert.equal(filter.$expr.$and.length, 2);
+      assert.deepEqual(filter.$expr.$and[0].$lte, [
+        { $ifNull: ['$electionStartAt', '$electionDate'] },
+        '$$NOW',
+      ]);
+      assert.deepEqual(filter.$expr.$and[1].$or[1].$gt, [
+        '$electionEndAt',
+        '$$NOW',
+      ]);
+    });
+
+    it('opens voting at its scheduled start and closes it at the scheduled end', async () => {
+      let saves = 0;
+      const election = {
+        status: 'activated',
+        votingStatus: 'closed',
+        lifecycleStatus: 'approved',
+        electionStartAt: new Date('2027-01-10T09:00:00.000Z'),
+        electionEndAt: new Date('2027-01-10T17:00:00.000Z'),
+        save: async () => {
+          saves += 1;
+        },
+      };
+
+      await syncElectionSchedule(election, new Date('2027-01-10T09:00:00.000Z'));
+      assert.equal(election.votingStatus, 'open');
+      assert.equal(election.lifecycleStatus, 'active');
+      assert.equal(election.openedAt.toISOString(), '2027-01-10T09:00:00.000Z');
+
+      await syncElectionSchedule(election, new Date('2027-01-10T17:00:00.000Z'));
+      assert.equal(election.votingStatus, 'closed');
+      assert.equal(election.lifecycleStatus, 'completed');
+      assert.equal(election.closedAt.toISOString(), '2027-01-10T17:00:00.000Z');
+      assert.equal(saves, 2);
+    });
+
+    it('does not reopen an election that was manually completed', async () => {
+      const election = {
+        status: 'activated',
+        votingStatus: 'closed',
+        lifecycleStatus: 'completed',
+        electionStartAt: new Date('2027-01-10T09:00:00.000Z'),
+        save: async () => {
+          throw new Error('A completed election should not be saved.');
+        },
+      };
+
+      await syncElectionSchedule(election, new Date('2027-01-10T10:00:00.000Z'));
+      assert.equal(election.votingStatus, 'closed');
+    });
+  });
+
+  describe('branch candidate application permissions', () => {
+    const election = { _id: 'election-1', electionSuperAdminId: 'organizer-1' };
+    const application = { _id: 'application-1', branch: 'North' };
+
+    it('lets a Branch Admin review only applications in their assigned branch', () => {
+      const branchAdmin = {
+        role: 'branch_admin',
+        electionId: 'election-1',
+        branchName: ' north ',
+      };
+
+      assert.equal(
+        canReviewCandidateApplication(branchAdmin, election, application),
+        true
+      );
+      assert.equal(
+        canReviewCandidateApplication(branchAdmin, election, {
+          ...application,
+          branch: 'South',
+        }),
+        false
+      );
+      assert.equal(
+        canReviewCandidateApplication(
+          { ...branchAdmin, electionId: 'another-election' },
+          election,
+          application
+        ),
+        false
+      );
+    });
+
+    it('keeps observers read-only and filters candidate summaries to their branch', () => {
+      const observer = {
+        role: 'branch_observer',
+        electionId: 'election-1',
+        branchName: 'North',
+      };
+      const applications = [
+        application,
+        { _id: 'application-2', branch: 'South' },
+      ];
+
+      assert.equal(
+        canReviewCandidateApplication(observer, election, application),
+        false
+      );
+      assert.deepEqual(
+        candidateApplicationsForBranch(applications, 'north').map(
+          (item) => item._id
+        ),
+        ['application-1']
+      );
+    });
   });
 
   describe('normalizeElectionPayload schedule', () => {

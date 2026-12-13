@@ -67,7 +67,12 @@ export async function finalizeElectionPaystackPayment(reference) {
     method: 'paystack',
   });
   if (!payment) return null;
-  if (payment.status === 'paid') return payment;
+  if (payment.status === 'paid') {
+    return confirmElectionPayment(payment, {
+      actorRole: 'paystack',
+      metadata: { provider: 'paystack', reconciled: true },
+    });
+  }
 
   const secretKey = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
   if (!secretKey) {
@@ -86,7 +91,10 @@ export async function finalizeElectionPaystackPayment(reference) {
     throw new Error('Paystack could not verify this election payment.');
   }
   if (transaction.status !== 'success') {
-    if (payment.status === 'pending') {
+    if (
+      payment.status === 'pending' &&
+      ['failed', 'abandoned'].includes(transaction.status)
+    ) {
       payment.status = 'failed';
       payment.resultDesc =
         transaction.gateway_response || 'Card payment was not completed.';

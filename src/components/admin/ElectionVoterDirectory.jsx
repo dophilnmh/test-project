@@ -14,8 +14,13 @@ export default function ElectionVoterDirectory({
   electionId,
   electionName,
   voters: initialVoters,
+  defaultOpen = false,
+  showPhone = true,
+  showFullCodes = false,
+  canResend = false,
+  physicalVotingEnabled = false,
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [voters, setVoters] = useState(
     Array.isArray(initialVoters) ? initialVoters : []
   );
@@ -81,7 +86,7 @@ export default function ElectionVoterDirectory({
 
   const query = search.trim().toLowerCase();
   const matchingVoters = voters.filter((voter) =>
-    [voter.name, voter.membershipId, voter.branch].some((value) =>
+    [voter.name, voter.membershipId, voter.branch, voter.className].some((value) =>
       String(value || '').toLowerCase().includes(query)
     )
   );
@@ -101,8 +106,14 @@ export default function ElectionVoterDirectory({
           <div>
             <h4 className="font-semibold">Voter directory · {electionName}</h4>
             <p className="mt-1 text-sm text-muted-foreground">
-              Search by voter name, Member No, or branch. Voting codes are hidden;
-              resend sends the code and ballot link to the phone on record.
+              Search by voter name or{' '}
+              {physicalVotingEnabled ? 'admission / member number.' : 'Member No.'}{' '}
+              {showFullCodes
+                ? 'Full voting codes are visible to the Platform Owner.'
+                : 'Voting codes are hidden from this account.'}{' '}
+              {canResend
+                ? 'Resend sends the code and ballot link to the phone on record.'
+                : 'Voter records are read-only for this account.'}
             </p>
           </div>
           <label className="block text-sm">
@@ -111,8 +122,14 @@ export default function ElectionVoterDirectory({
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Name, Member No, or branch"
-              aria-label={`Search ${electionName} voters by name, Member No, or branch`}
+              placeholder={
+                physicalVotingEnabled
+                  ? 'Voter name or admission number'
+                  : 'Voter name or Member No'
+              }
+              aria-label={`Search ${electionName} voters by name or ${
+                physicalVotingEnabled ? 'admission number' : 'Member No'
+              }`}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
             />
           </label>
@@ -130,22 +147,32 @@ export default function ElectionVoterDirectory({
                   <div className="min-w-48 flex-1">
                     <p className="font-medium">{voter.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {voter.membershipId} · {voter.branch} · {voter.phone || 'No phone number'}
+                      {voter.membershipId}
+                      {voter.className ? ` · ${voter.className}` : ''}
+                      {voter.branch ? ` · ${voter.branch}` : ''}
+                      {showPhone
+                        ? ` · ${voter.phone || 'No phone number'}`
+                        : ''}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Voting code: <code>###</code>
+                      Voting code: <code>{voter.votingCode || '(###)'}</code>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={!voter.phone || busyMembershipId === voter.membershipId}
-                    onClick={() => resendCode(voter)}
-                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-50"
-                  >
-                    {busyMembershipId === voter.membershipId
-                      ? 'Sending…'
-                      : 'Resend code by SMS'}
-                  </button>
+                  {canResend ? (
+                    <button
+                      type="button"
+                      disabled={
+                        !(voter.phone || voter.hasPhone) ||
+                        busyMembershipId === voter.membershipId
+                      }
+                      onClick={() => resendCode(voter)}
+                      className="rounded-lg border border-border px-3 py-2 text-sm font-medium disabled:opacity-50"
+                    >
+                      {busyMembershipId === voter.membershipId
+                        ? 'Sending…'
+                        : 'Resend code by SMS'}
+                    </button>
+                  ) : null}
                 </div>
               ))}
             </div>

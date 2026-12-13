@@ -7,18 +7,32 @@ import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import {
   canManageElection,
+  isBranchUser,
+  isPlatformOwner,
   normalizeEmail,
 } from '@/lib/elections';
+import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { provisionVoterCode } from '@/lib/electionAccounts';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
 
-function safeVoter(voter) {
+function safeVoter(
+  voter,
+  { includeEmail = true, includePhone = true, includeFullCode = false } = {}
+) {
   return {
     name: voter.name,
     membershipId: voter.membershipId,
-    email: voter.email,
-    phone: voter.phone || '',
+    className: voter.className || '',
+    ...(includeEmail ? { email: voter.email } : {}),
+    ...(includePhone ? { phone: voter.phone || '' } : {}),
     branch: voter.branch,
+    ...(includeFullCode
+      ? {
+          votingCode: voter.encryptedVotingCode
+            ? decryptElectionSecret(voter.encryptedVotingCode)
+            : '(###)',
+        }
+      : {}),
   };
 }
 
@@ -40,24 +54,51 @@ export async function GET(_, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id).lean();
+    const electionQuery = Election.findById(id);
+    if (isPlatformOwner(session.user)) {
+      electionQuery.select('+voters.encryptedVotingCode');
+    }
+    const election = await electionQuery.lean();
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found' },
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    const branchScopedAccess = Boolean(
+      isBranchUser(session.user) &&
+      String(session.user.electionId || '') === String(election._id) &&
+      String(session.user.branchName || '').trim()
+    );
+    if (!canManageElection(session.user, election) && !branchScopedAccess) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage voter records.' },
         { status: 403 }
       );
     }
 
+    const voters = branchScopedAccess
+      ? election.voters.filter(
+          (voter) =>
+            String(voter.branch || '').trim() ===
+            String(session.user.branchName || '').trim()
+        )
+      : election.voters;
+
     return NextResponse.json({
       success: true,
-      voters: election.voters.map(safeVoter),
-    });
+      voters: voters.map((voter) =>
+        safeVoter(
+          voter,
+          {
+            includeEmail: !branchScopedAccess,
+            includePhone:
+              !branchScopedAccess || session.user.role === 'branch_admin',
+            includeFullCode: isPlatformOwner(session.user),
+          }
+        )
+      ),
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to load voters' },
@@ -140,11 +181,23 @@ export async function POST(req, { params }) {
     if (action === 'add') {
       const name = String(body?.name || '').trim();
       const branch = String(body?.branch || '').trim();
+      const className = String(body?.className || '').trim();
       const email = normalizeEmail(body?.email);
       const phone = String(body?.phone || '').trim();
-      if (!name || !branch || !email || !phone) {
+      const hasBothContactMethods = Boolean(email && phone);
+      if (
+        !name ||
+        !branch ||
+        (election.physicalVotingEnabled && !className) ||
+        (!hasBothContactMethods && !election.physicalVotingEnabled) ||
+        (election.physicalVotingEnabled && Boolean(email) !== Boolean(phone))
+      ) {
         return NextResponse.json(
-          { success: false, message: 'Name, email, phone, and branch are required.' },
+          {
+            success: false,
+            message:
+              'Name and branch are required. Physical booth elections also require a class; provide both email and phone, or enable physical booths for voters without contact details.',
+          },
           { status: 400 }
         );
       }
@@ -154,7 +207,7 @@ export async function POST(req, { params }) {
           { status: 400 }
         );
       }
-      if (!isValidVoterPhone(phone)) {
+      if (phone && !isValidVoterPhone(phone)) {
         return NextResponse.json(
           { success: false, message: 'Enter a valid voter phone number.' },
           { status: 400 }
@@ -195,6 +248,7 @@ export async function POST(req, { params }) {
         name,
         membershipId,
         branch,
+        className,
         email,
         phone,
         votingCodeHash: code.hash,
@@ -213,10 +267,11 @@ export async function POST(req, { params }) {
       });
       return NextResponse.json({
         success: true,
-        message:
-          'Voter added. Deliver this separate voting code securely; it is shown only once.',
+        message: isPlatformOwner(session.user)
+          ? 'Voter added. Deliver this separate voting code securely; it is shown only once.'
+          : 'Voter added. The voting code is hidden from this account.',
         voter: safeVoter(election.voters[election.voters.length - 1]),
-        votingCode: code.code,
+        votingCode: isPlatformOwner(session.user) ? code.code : '(###)',
       });
     }
 
@@ -269,6 +324,9 @@ export async function POST(req, { params }) {
           );
         }
         voter.branch = branch;
+      }
+      if (body?.className !== undefined) {
+        voter.className = String(body.className || '').trim();
       }
       if (!voter.name) {
         return NextResponse.json(

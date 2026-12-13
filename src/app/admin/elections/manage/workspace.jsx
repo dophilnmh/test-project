@@ -143,8 +143,8 @@ export default function ElectionWorkspace({
     postNamesFromText(form.postsText)
   );
 
-  const loadElections = useCallback(async () => {
-    setLoading(true);
+  const loadElections = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
     try {
       const response = await fetch('/api/elections', { cache: 'no-store' });
@@ -153,12 +153,17 @@ export default function ElectionWorkspace({
     } catch (loadError) {
       setError(loadError.message || 'Unable to load elections.');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadElections();
+  }, [loadElections]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => loadElections(false), 30_000);
+    return () => window.clearInterval(interval);
   }, [loadElections]);
 
   useEffect(() => {

@@ -24,6 +24,11 @@ export default function VoterBallot({ electionId }) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [votingCode, setVotingCode] = useState('');
+  const [physicalBoothEnabled, setPhysicalBoothEnabled] = useState(false);
+  const [physicalBoothAvailable, setPhysicalBoothAvailable] = useState(false);
+  const [usingBoothCode, setUsingBoothCode] = useState(false);
+  const [boothAccessCode, setBoothAccessCode] = useState('');
+  const [boothSessionEnded, setBoothSessionEnded] = useState(false);
   const [voter, setVoter] = useState(null);
   const [election, setElection] = useState(null);
   const [votedPostIds, setVotedPostIds] = useState([]);
@@ -40,6 +45,7 @@ export default function VoterBallot({ electionId }) {
   const applySession = useCallback((data) => {
     setVoter(data.voter);
     setElection(data.election);
+    setBoothSessionEnded(false);
     setVotedPostIds(data.votedPostIds || []);
     setAbstainedPostIds(data.abstainedPostIds || []);
     const firstUnansweredPostIndex = getNextUnansweredPostIndex(
@@ -55,6 +61,28 @@ export default function VoterBallot({ electionId }) {
     setReceiptNumber(data.receiptNumber || '');
     setReceiptIssuedAt(data.receiptIssuedAt || null);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/elections/${electionId}/booth`, { cache: 'no-store' })
+      .then(responseData)
+      .then((data) => {
+        if (active) {
+          setPhysicalBoothEnabled(Boolean(data.enabled));
+          setPhysicalBoothAvailable(Boolean(data.available));
+        }
+      })
+      .catch((boothError) => {
+        if (active) {
+          setError(
+            boothError.message || 'Unable to check physical booth availability.'
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [electionId]);
 
   useEffect(() => {
     let active = true;
@@ -87,20 +115,23 @@ export default function VoterBallot({ electionId }) {
     setError('');
     setMessage('');
     try {
-      const response = await fetch(
-        `/api/elections/${electionId}/voter-session`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      const response = usingBoothCode
+        ? await fetch(`/api/elections/${electionId}/booth`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accessCode: boothAccessCode }),
+          })
+        : await fetch(`/api/elections/${electionId}/voter-session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
             email,
             fullName,
             membershipId,
             phone,
             votingCode,
-          }),
-        }
-      );
+            }),
+          });
       const data = await responseData(response);
       applySession(data);
       setEmail('');
@@ -108,6 +139,8 @@ export default function VoterBallot({ electionId }) {
       setMembershipId('');
       setPhone('');
       setVotingCode('');
+      setBoothAccessCode('');
+      setUsingBoothCode(false);
     } catch (verifyError) {
       setError(verifyError.message || 'Unable to verify voter.');
     } finally {
@@ -120,6 +153,7 @@ export default function VoterBallot({ electionId }) {
     const nextAbstainedPostIds = data.abstainedPostIds || [];
     setVotedPostIds(nextVotedPostIds);
     setAbstainedPostIds(nextAbstainedPostIds);
+    if (data.sessionEnded) setBoothSessionEnded(true);
     if (data.receiptNumber) {
       setReceiptNumber(data.receiptNumber);
       setReceiptIssuedAt(data.receiptIssuedAt);
@@ -132,6 +166,20 @@ export default function VoterBallot({ electionId }) {
     setCurrentPostIndex(
       nextPostIndex >= 0 ? nextPostIndex : Math.max(0, election.posts.length - 1)
     );
+  };
+
+  const prepareNextBoothVoter = () => {
+    setVoter(null);
+    setElection(null);
+    setVotedPostIds([]);
+    setAbstainedPostIds([]);
+    setReceiptNumber('');
+    setReceiptIssuedAt(null);
+    setBoothSessionEnded(false);
+    setUsingBoothCode(true);
+    setBoothAccessCode('');
+    setError('');
+    setMessage('The booth is ready for the next voter.');
   };
 
   const refreshProgressAfterConflict = async (conflictMessage) => {
@@ -283,63 +331,129 @@ export default function VoterBallot({ electionId }) {
               onSubmit={verifyVoter}
               className="space-y-4 rounded-2xl border border-border bg-card p-6"
             >
-              <label className="block text-sm font-medium">
-                Email Address
-                <input
-                  required
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
-                />
-              </label>
-              <label className="block text-sm font-medium">
-                Full Name
-                <input
-                  required
-                  autoComplete="name"
-                  value={fullName}
-                  onChange={(event) => setFullName(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
-                />
-              </label>
-              <label className="block text-sm font-medium">
-                Unique Voting Code
-                <input
-                  required
-                  inputMode="numeric"
-                  pattern="[0-9]{8}"
-                  maxLength={8}
-                  autoComplete="one-time-code"
-                  value={votingCode}
-                  onChange={(event) =>
-                    setVotingCode(event.target.value.replace(/\D/g, '').slice(0, 8))
-                  }
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-mono tracking-widest"
-                />
-              </label>
-              <label className="block text-sm font-medium">
-                Member Number
-                <input
-                  required
-                  autoComplete="username"
-                  value={membershipId}
-                  onChange={(event) => setMembershipId(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
-                />
-              </label>
-              <label className="block text-sm font-medium">
-                Phone Number
-                <input
-                  required
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
-                />
-              </label>
+              {physicalBoothEnabled ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUsingBoothCode(false)}
+                    aria-pressed={!usingBoothCode}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+                      !usingBoothCode
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border'
+                    }`}
+                  >
+                    Online voter
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!physicalBoothAvailable}
+                    onClick={() => setUsingBoothCode(true)}
+                    aria-pressed={usingBoothCode}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+                      usingBoothCode && physicalBoothAvailable
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border disabled:cursor-not-allowed disabled:opacity-50'
+                    }`}
+                  >
+                    Physical booth
+                  </button>
+                </div>
+              ) : null}
+              {physicalBoothEnabled && !physicalBoothAvailable ? (
+                <p className="text-sm text-muted-foreground">
+                  Physical booth voting is available only while the election is open.
+                </p>
+              ) : null}
+              {usingBoothCode ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Enter the one-time code issued by the election official. Use this
+                    screen privately; officials cannot view your ballot selections.
+                  </p>
+                  <label className="block text-sm font-medium">
+                    One-time booth code
+                    <input
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{10}"
+                      maxLength={10}
+                      autoComplete="one-time-code"
+                      value={boothAccessCode}
+                      onChange={(event) =>
+                        setBoothAccessCode(
+                          event.target.value.replace(/\D/g, '').slice(0, 10)
+                        )
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-mono tracking-widest"
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-medium">
+                    Email Address
+                    <input
+                      required
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Full Name
+                    <input
+                      required
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Unique Voting Code
+                    <input
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{8}"
+                      maxLength={8}
+                      autoComplete="one-time-code"
+                      value={votingCode}
+                      onChange={(event) =>
+                        setVotingCode(
+                          event.target.value.replace(/\D/g, '').slice(0, 8)
+                        )
+                      }
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5 font-mono tracking-widest"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    {physicalBoothEnabled
+                      ? 'Member / Admission Number'
+                      : 'Member Number'}
+                    <input
+                      required
+                      autoComplete="username"
+                      value={membershipId}
+                      onChange={(event) => setMembershipId(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Phone Number
+                    <input
+                      required
+                      type="tel"
+                      autoComplete="tel"
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5"
+                    />
+                  </label>
+                </>
+              )}
               <button
                 type="submit"
                 disabled={loading}
@@ -429,6 +543,15 @@ export default function VoterBallot({ electionId }) {
                         Download receipt PDF
                       </button>
                     </div>
+                  ) : null}
+                  {boothSessionEnded ? (
+                    <button
+                      type="button"
+                      onClick={prepareNextBoothVoter}
+                      className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+                    >
+                      Prepare booth for next voter
+                    </button>
                   ) : null}
                 </section>
               ) : null}

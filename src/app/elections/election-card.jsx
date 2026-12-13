@@ -6,6 +6,7 @@ import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import {
   canManageElection,
+  canReviewCandidateApplication,
   duplicatePostsMessage,
   findDuplicatePostNames,
   isBranchUser,
@@ -66,9 +67,6 @@ export default function ElectionCard({
   const [uploading, setUploading] = useState(false);
   const [downloadingVoterTemplate, setDownloadingVoterTemplate] = useState(false);
   const [turnout, setTurnout] = useState(null);
-  const [memberNoLookup, setMemberNoLookup] = useState('');
-  const [lookupResult, setLookupResult] = useState(null);
-  const [lookingUpVoter, setLookingUpVoter] = useState(false);
   const [results, setResults] = useState(null);
   const [reportVersions, setReportVersions] = useState([]);
   const [ballots, setBallots] = useState([]);
@@ -76,6 +74,9 @@ export default function ElectionCard({
   const [auditVisible, setAuditVisible] = useState(false);
   const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [postsText, setPostsText] = useState('');
+  const [boothMembershipId, setBoothMembershipId] = useState('');
+  const [boothFullName, setBoothFullName] = useState('');
+  const [boothAccess, setBoothAccess] = useState(null);
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -125,6 +126,15 @@ export default function ElectionCard({
     isPlatformOwner,
     election._id,
   ]);
+
+  useEffect(() => {
+    if (!boothAccess?.expiresAt) return undefined;
+    const timeout = window.setTimeout(
+      () => setBoothAccess(null),
+      Math.max(0, new Date(boothAccess.expiresAt).getTime() - Date.now())
+    );
+    return () => window.clearTimeout(timeout);
+  }, [boothAccess]);
 
   const showError = (nextError) => {
     setError(nextError);
@@ -286,6 +296,40 @@ export default function ElectionCard({
     );
   }
 
+  async function changePhysicalVoting(enabled) {
+    const data = await perform('physical-voting', async () =>
+      getData(
+        await fetch(`/api/elections/${election._id}/physical-voting`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled }),
+        })
+      )
+    );
+    if (data) setBoothAccess(null);
+  }
+
+  async function authorizeBoothVoter(event) {
+    event.preventDefault();
+    const data = await perform('booth-authorize', async () =>
+      getData(
+        await fetch(`/api/elections/${election._id}/booth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            membershipId: boothMembershipId,
+            fullName: boothFullName,
+          }),
+        })
+      )
+    );
+    if (data) {
+      setBoothAccess(data);
+      setBoothMembershipId('');
+      setBoothFullName('');
+    }
+  }
+
   async function requestCloseCode() {
     const data = await perform('close-code', async () =>
       getData(
@@ -425,29 +469,6 @@ export default function ElectionCard({
   }
 
   const postEditorDuplicates = duplicatePostNamesFromText(postsText);
-
-  async function lookupVoter(event) {
-    event.preventDefault();
-    setLookingUpVoter(true);
-    setLookupResult(null);
-    setError('');
-    setMessage('');
-    try {
-      const data = await getData(
-        await fetch(`/api/elections/${election._id}/voters/lookup`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ membershipId: memberNoLookup }),
-          cache: 'no-store',
-        })
-      );
-      setLookupResult(data.voter);
-    } catch (lookupError) {
-      showError(lookupError.message || 'Unable to look up this voter.');
-    } finally {
-      setLookingUpVoter(false);
-    }
-  }
 
   async function generateResultsPdf() {
     setBusy('results-pdf');
@@ -655,29 +676,39 @@ export default function ElectionCard({
         />
       ) : null}
 
-      {manager ? (
+      {manager || branchUser ? (
         <section className="space-y-3 rounded-xl border border-border bg-background p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="font-semibold">Candidate applications</h4>
+              <h4 className="font-semibold">
+                {branchUser
+                  ? `${currentUser.branchName} candidate applications`
+                  : 'Candidate applications'}
+              </h4>
               <p className="text-sm text-muted-foreground">
-                Share this public link with candidates.
+                {branchUser
+                  ? 'Applications from your branch are shown here.'
+                  : 'Share this public link with candidates.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={copyCandidateRegistrationLink}
-              className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
-            >
-              Copy registration link
-            </button>
+            {manager ? (
+              <button
+                type="button"
+                onClick={copyCandidateRegistrationLink}
+                className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
+              >
+                Copy registration link
+              </button>
+            ) : null}
           </div>
-          <Link
-            href={`/elections/${election._id}/register`}
-            className="block break-all text-sm text-primary underline"
-          >
-            /elections/{election._id}/register
-          </Link>
+          {manager ? (
+            <Link
+              href={`/elections/${election._id}/register`}
+              className="block break-all text-sm text-primary underline"
+            >
+              /elections/{election._id}/register
+            </Link>
+          ) : null}
           {(election.candidateApplications || []).length ? (
             <div className="space-y-3">
               {election.candidateApplications.map((application) => (
@@ -701,7 +732,12 @@ export default function ElectionCard({
                     <p className="text-xs text-muted-foreground">
                       Status: {statusLabel(application.status)}
                     </p>
-                    {application.status === 'pending' ? (
+                    {application.status === 'pending' &&
+                    canReviewCandidateApplication(
+                      currentUser,
+                      election,
+                      application
+                    ) ? (
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -904,15 +940,6 @@ export default function ElectionCard({
               </button>
             </div>
           ) : null}
-          {active ? <button
-            type="button"
-            onClick={() =>
-              window.open(`/elections/${election._id}/vote`, '_blank', 'noopener')
-            }
-            className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
-          >
-            Open voter ballot
-          </button> : null}
           {active ? <button
             type="button"
             onClick={() =>
@@ -1124,8 +1151,11 @@ export default function ElectionCard({
             <h4 className="font-semibold">Voter register</h4>
             <p className="mt-1 text-sm text-muted-foreground">
               Download the Excel template, fill in one voter per row, then upload it.
-              Name, Member No, and Branch are required; Email and Phone may be required
-              by the hosting package. Duplicate names and Member Nos are rejected;
+              {election.physicalVotingEnabled
+                ? 'Name, Member / Admission No, and Class are required; Branch may be blank to use Class as the branch, and booth-only voters may leave both contact fields blank.'
+                : 'Name, Member No, and Branch are required.'}{' '}
+              Email and Phone may be required by the hosting package.
+              Duplicate names and Member Nos are rejected;
               supplied email addresses and phone numbers must also be unique.
             </p>
           </div>
@@ -1156,10 +1186,45 @@ export default function ElectionCard({
       ) : null}
 
       {manager ? (
+        <section className="space-y-3 rounded-xl border border-border bg-background p-4">
+          <div>
+            <h4 className="font-semibold">Physical voting booths</h4>
+            <p className="mt-1 text-sm text-muted-foreground">
+              When enabled, voters without phone or email can vote at a private booth.
+              Booth and online voting share the same voter register and one-vote checks.
+            </p>
+          </div>
+          {canImportVoters ? (
+            <button
+              type="button"
+              disabled={busy === 'physical-voting'}
+              onClick={() => changePhysicalVoting(!election.physicalVotingEnabled)}
+              className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            >
+              {busy === 'physical-voting'
+                ? 'Saving…'
+                : election.physicalVotingEnabled
+                  ? 'Disable physical booth voting'
+                  : 'Enable physical booth voting'}
+            </button>
+          ) : (
+            <p className="text-sm font-semibold">
+              Physical booth voting: {election.physicalVotingEnabled ? 'Enabled' : 'Disabled'}
+            </p>
+          )}
+        </section>
+      ) : null}
+
+      {manager || branchUser ? (
         <ElectionVoterDirectory
           electionId={election._id}
           electionName={election.electionName}
-          voters={election.voters || []}
+          voters={isPlatformOwner ? undefined : election.voters}
+          defaultOpen={branchUser}
+          showPhone={!branchUser || branchAdmin}
+          showFullCodes={isPlatformOwner}
+          canResend={branchAdmin || isPlatformOwner}
+          physicalVotingEnabled={election.physicalVotingEnabled}
         />
       ) : null}
 
@@ -1376,8 +1441,8 @@ export default function ElectionCard({
             <h4 className="font-semibold">{currentUser.branchName} branch</h4>
             <p className="text-sm text-muted-foreground">
               {branchAdmin
-                ? 'Your account can see turnout counts only. You cannot edit voter records or cast a ballot.'
-                : 'Observer accounts can see their branch turnout and overall branch totals, but no voter names.'}
+                ? 'Search voters in your branch and resend voting codes, and see turnout counts. You cannot edit voter records or cast a ballot.'
+                  : 'Search voters in your branch and see branch turnout and overall totals. Observer accounts cannot resend codes or cast a ballot.'}
             </p>
           </div>
           {turnout ? (
@@ -1393,57 +1458,59 @@ export default function ElectionCard({
           >
             Refresh turnout
           </button>
-          {branchAdmin && active && election.votingStatus === 'open' ? (
-            <>
-              <form onSubmit={lookupVoter} className="flex flex-wrap gap-2">
+          {branchAdmin && election.physicalVotingEnabled ? (
+            <form
+              onSubmit={authorizeBoothVoter}
+              className="space-y-3 border-t border-border pt-3"
+            >
+              <div>
+                <h5 className="font-semibold">Authorize a physical booth voter</h5>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Verify the voter in person, then give them the one-time code to enter
+                  on the private booth device. Codes expire in five minutes.
+                </p>
+              </div>
+              <label className="block text-sm">
+                Admission / Member No.
                 <input
                   required
-                  value={memberNoLookup}
-                  onChange={(event) => {
-                    setMemberNoLookup(event.target.value);
-                    setLookupResult(null);
-                  }}
-                  placeholder="Member No"
-                  aria-label="Member No for one-voter lookup"
-                  className="min-w-48 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                  value={boothMembershipId}
+                  onChange={(event) => setBoothMembershipId(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
                 />
-                <button
-                  type="submit"
-                  disabled={lookingUpVoter}
-                  className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                >
-                  {lookingUpVoter ? 'Searching…' : 'Find one voter code'}
-                </button>
-              </form>
-              {lookupResult ? (
-                <div className="rounded-lg border border-border p-3 text-sm">
-                  <p>
-                    {lookupResult.name} · {lookupResult.membershipId} ·{' '}
-                    {lookupResult.branch}
-                  </p>
-                  <p className="mt-2">
-                    Voting code:{' '}
-                    <code className="font-bold">{lookupResult.votingCode}</code>
-                  </p>
-                </div>
+              </label>
+              <label className="block text-sm">
+                Voter full name
+                <input
+                  required
+                  value={boothFullName}
+                  onChange={(event) => setBoothFullName(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={
+                  busy === 'booth-authorize' ||
+                  election.votingStatus !== 'open'
+                }
+                className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+              >
+                {busy === 'booth-authorize' ? 'Authorizing…' : 'Verify and issue booth code'}
+              </button>
+              {boothAccess ? (
+                <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+                  Give this one-time code to {boothAccess.voterName}:{' '}
+                  <code className="font-bold tracking-widest">{boothAccess.accessCode}</code>
+                  {boothAccess.className ? ` · ${boothAccess.className}` : ''}
+                  . Expires {new Date(boothAccess.expiresAt).toLocaleTimeString()}.
+                </p>
               ) : null}
-            </>
-          ) : branchAdmin ? (
-            <p className="text-sm text-muted-foreground">
-              One-voter code lookup is available only while voting is open.
-            </p>
+            </form>
           ) : null}
         </section>
       ) : null}
 
-      {manager && active ? (
-        <Link
-          href={`/elections/${election._id}/vote`}
-          className="text-xs text-muted-foreground underline"
-        >
-          Voter ballot link: /elections/{election._id}/vote
-        </Link>
-      ) : null}
     </article>
   );
 }

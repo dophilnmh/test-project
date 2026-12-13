@@ -10,6 +10,7 @@ import {
   generateVoterReceipt,
 } from '@/lib/electionSecurity';
 import { normalizeEmail } from '@/lib/elections';
+import { syncElectionSchedule } from '@/lib/electionSchedule';
 import {
   createVoterSession,
   hashVoterSessionToken,
@@ -83,12 +84,13 @@ function ballotData(election, voter) {
           receiptIssuedAt: voter.receiptIssuedAt,
         }
       : {}),
+    boothSession: voter.votingSessionMethod === 'booth',
   };
 }
 
 async function loadElectionForVoting(id) {
   return Election.findById(id).select(
-    '+voters.votingCodeHash +voters.receiptHash +voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt'
+    '+voters.votingCodeHash +voters.receiptHash +voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt +voters.votingSessionMethod'
   );
 }
 
@@ -136,6 +138,7 @@ export async function GET(req, { params }) {
 
     await connect();
     const election = await loadElectionForVoting(id);
+    await syncElectionSchedule(election);
     if (
       !election ||
       election.status !== 'activated' ||
@@ -223,6 +226,7 @@ export async function POST(req, { params }) {
 
     await connect();
     const election = await loadElectionForVoting(id);
+    await syncElectionSchedule(election);
     if (
       !election ||
       election.status !== 'activated' ||
@@ -303,6 +307,7 @@ export async function POST(req, { params }) {
     const voterSession = createVoterSession();
     voter.votingSessionHash = voterSession.hash;
     voter.votingSessionExpiresAt = voterSession.expiresAt;
+    voter.votingSessionMethod = 'online';
     prepareVoterSession(election, voter);
     await election.save();
 

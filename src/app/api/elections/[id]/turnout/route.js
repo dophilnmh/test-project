@@ -9,6 +9,7 @@ import {
   isElectionSuperAdmin,
   hasSubmittedBallot,
 } from '@/lib/elections';
+import { syncElectionSchedule } from '@/lib/electionSchedule';
 
 export async function GET(_, { params }) {
   try {
@@ -31,9 +32,8 @@ export async function GET(_, { params }) {
     await connect();
     const election = await Election.findById(id)
       .select(
-        'electionName votingStatus electionSuperAdminId electionSuperAdminEmail voters.name voters.membershipId voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
-      )
-      .lean();
+        'electionName electionDate electionStartAt electionEndAt status lifecycleStatus openedAt closedAt votingStatus electionSuperAdminId electionSuperAdminEmail voters.name voters.membershipId voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
+      );
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found' },
@@ -46,6 +46,7 @@ export async function GET(_, { params }) {
         { status: 403 }
       );
     }
+    await syncElectionSchedule(election);
 
     const branchObserver = session.user.role === 'branch_observer';
     const branchAdmin = session.user.role === 'branch_admin';

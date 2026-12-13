@@ -4,7 +4,11 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { canManageElection, normalizeEmail } from '@/lib/elections';
+import { isPlatformOwner, normalizeEmail } from '@/lib/elections';
+import {
+  getElectionVotingWindow,
+  syncElectionSchedule,
+} from '@/lib/electionSchedule';
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
 import { sendSmsSafe } from '@/lib/sms';
@@ -46,15 +50,37 @@ export async function POST(req, { params }) {
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    const branchScopedAccess = Boolean(
+      session.user.role === 'branch_admin' &&
+      String(session.user.electionId || '') === String(election._id) &&
+      String(session.user.branchName || '').trim()
+    );
+    if (!isPlatformOwner(session.user) && !branchScopedAccess) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage voter records.' },
         { status: 403 }
       );
     }
 
+    const now = new Date();
+    await syncElectionSchedule(election, now);
+    const { endAt } = getElectionVotingWindow(election);
+    if (
+      election.status === 'completed' ||
+      election.lifecycleStatus === 'completed' ||
+      (endAt && now >= endAt)
+    ) {
+      return NextResponse.json(
+        { success: false, message: 'Voting has ended. Resending codes is no longer available.' },
+        { status: 409 }
+      );
+    }
+
     const voter = election.voters.find(
       (entry) =>
+        (!branchScopedAccess ||
+          String(entry.branch || '').trim() ===
+            String(session.user.branchName || '').trim()) &&
         entry.membershipId.toLowerCase() === membershipId.toLowerCase()
     );
     if (!voter) {

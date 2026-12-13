@@ -6,11 +6,18 @@ import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import { auth } from '@/app/auth';
 import {
+  canReviewCandidateApplication,
   canManageElection,
   duplicatePostsMessage,
   findDuplicatePostNames,
   normalizeEmail,
 } from '@/lib/elections';
+import {
+  ELECTION_IN_PROGRESS_MESSAGE,
+  getElectionVotingWindow,
+  isCandidateRegistrationClosed,
+  syncElectionSchedule,
+} from '@/lib/electionSchedule';
 
 function isCloudinaryImage(value) {
   try {
@@ -32,13 +39,20 @@ export async function GET(_, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id)
-      .select('electionName branches posts status packageSnapshot')
-      .lean();
+    const election = await Election.findById(id).select(
+      'electionName branches posts status packageSnapshot electionDate electionStartAt electionEndAt votingStatus lifecycleStatus openedAt closedAt'
+    );
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found.' },
         { status: 404 }
+      );
+    }
+    await syncElectionSchedule(election);
+    if (isCandidateRegistrationClosed(election)) {
+      return NextResponse.json(
+        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { status: 409 }
       );
     }
     if (
@@ -117,13 +131,21 @@ export async function POST(req, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id)
-      .select('branches posts status packageSnapshot')
-      .lean();
+    const election = await Election.findById(id).select(
+      'branches posts status packageSnapshot electionDate electionStartAt electionEndAt votingStatus lifecycleStatus openedAt closedAt'
+    );
     if (!election) {
       return NextResponse.json(
         { success: false, message: 'Election not found.' },
         { status: 404 }
+      );
+    }
+    const now = new Date();
+    await syncElectionSchedule(election, now);
+    if (isCandidateRegistrationClosed(election, now)) {
+      return NextResponse.json(
+        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { status: 409 }
       );
     }
     if (
@@ -175,9 +197,17 @@ export async function POST(req, { params }) {
       );
     }
 
+    const { startAt } = getElectionVotingWindow(election);
     const updatedElection = await Election.findOneAndUpdate(
       {
         _id: id,
+        votingStatus: { $ne: 'open' },
+        $expr: {
+          $gt: [
+            { $ifNull: ['$electionStartAt', '$electionDate'] },
+            '$$NOW',
+          ],
+        },
         posts: { $elemMatch: { _id: post._id } },
         candidateApplications: {
           $not: { $elemMatch: { fullNameLower } },
@@ -201,6 +231,15 @@ export async function POST(req, { params }) {
       { new: true, projection: { candidateApplications: { $slice: -1 } } }
     ).lean();
     if (!updatedElection) {
+      if (
+        election.votingStatus === 'open' ||
+        (startAt && new Date() >= startAt)
+      ) {
+        return NextResponse.json(
+          { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         {
           success: false,
@@ -265,7 +304,12 @@ export async function PATCH(req, { params }) {
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    const branchScopedAccess = Boolean(
+      session.user.role === 'branch_admin' &&
+      String(session.user.electionId || '') === String(election._id) &&
+      String(session.user.branchName || '').trim()
+    );
+    if (!canManageElection(session.user, election) && !branchScopedAccess) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage candidate applications.' },
         { status: 403 }
@@ -295,6 +339,12 @@ export async function PATCH(req, { params }) {
       return NextResponse.json(
         { success: false, message: 'This candidate application is no longer pending.' },
         { status: 409 }
+      );
+    }
+    if (!canReviewCandidateApplication(session.user, election, application)) {
+      return NextResponse.json(
+        { success: false, message: 'You can only manage candidate applications from your branch.' },
+        { status: 403 }
       );
     }
     const post = election.posts.id(application.postId);
@@ -339,6 +389,7 @@ export async function PATCH(req, { params }) {
       _id: application._id,
       status: 'pending',
       postId: application.postId,
+      branch: application.branch,
     };
     const update =
       status === 'approved'
@@ -401,10 +452,20 @@ export async function PATCH(req, { params }) {
         arrayFilters:
           status === 'approved'
             ? [
-                { 'application._id': application._id, 'application.status': 'pending' },
+              {
+                'application._id': application._id,
+                'application.status': 'pending',
+                'application.branch': application.branch,
+              },
                 { 'post._id': application.postId },
               ]
-            : [{ 'application._id': application._id, 'application.status': 'pending' }],
+            : [
+              {
+                'application._id': application._id,
+                'application.status': 'pending',
+                'application.branch': application.branch,
+              },
+            ],
     });
     if (!updated.modifiedCount) {
       return NextResponse.json(

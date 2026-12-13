@@ -34,7 +34,9 @@ export default function ElectionPaymentPage({ params }) {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const paymentStatus = query.get('payment');
-    setReturnedFromCard(paymentStatus === 'success');
+    setReturnedFromCard(
+      ['success', 'pending', 'failed'].includes(paymentStatus)
+    );
     if (paymentStatus === 'failed') {
       setError(
         query.get('message') || 'Card payment could not be verified. No payment was recorded as paid.'
@@ -46,10 +48,13 @@ export default function ElectionPaymentPage({ params }) {
     Promise.resolve(params).then((value) => setElectionId(value.id));
   }, [params]);
 
-  const loadPayment = useCallback(async () => {
+  const loadPayment = useCallback(async (verifyPaystack = false) => {
     if (!electionId) return;
+    const query = verifyPaystack ? '?verifyPaystack=true' : '';
     const data = await readJson(
-      await fetch(`/api/elections/${electionId}/payment`, { cache: 'no-store' })
+      await fetch(`/api/elections/${electionId}/payment${query}`, {
+        cache: 'no-store',
+      })
     );
     setElection(data.election);
     setPayments(data.payments || []);
@@ -60,6 +65,50 @@ export default function ElectionPaymentPage({ params }) {
   useEffect(() => {
     loadPayment().catch((loadError) => setError(loadError.message));
   }, [loadPayment]);
+
+  useEffect(() => {
+    if (!returnedFromCard || !electionId) return undefined;
+    let active = true;
+    let timer;
+    const poll = async () => {
+      try {
+        const updated = await loadPayment(true);
+        if (!active) return;
+        if (updated?.election?.paymentStatus === 'paid') {
+          setNotice('Card payment confirmed by Paystack.');
+          setError('');
+          setReturnedFromCard(false);
+          return;
+        }
+        const latestPayment = updated?.payments?.[0];
+        if (
+          latestPayment?.method === 'paystack' &&
+          latestPayment.status === 'failed'
+        ) {
+          setError(
+            latestPayment.resultDesc ||
+              'Card payment could not be verified. No payment was recorded as paid.'
+          );
+          setReturnedFromCard(false);
+          return;
+        }
+        setNotice('Payment received; waiting for Paystack confirmation.');
+        timer = window.setTimeout(poll, 5000);
+      } catch (pollError) {
+        if (!active) return;
+        setNotice(
+          pollError.message ||
+            'Payment confirmation is still being checked with Paystack.'
+        );
+        timer = window.setTimeout(poll, 10000);
+      }
+    };
+    poll();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [electionId, loadPayment, returnedFromCard]);
 
   useEffect(() => {
     if (!checkoutId) return undefined;

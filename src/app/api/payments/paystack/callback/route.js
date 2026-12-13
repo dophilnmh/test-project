@@ -36,6 +36,16 @@ export async function GET(request) {
     const result = await finalizePaystackTicket(reference);
     if (!result.success || !result.paid) {
       if (result.paymentType && result.paymentType !== 'ticket') {
+        if (
+          result.paymentType === 'election_hosting' &&
+          result.success &&
+          result.order?.status === 'pending'
+        ) {
+          return redirectToReturnPage(request, {
+            payment: 'pending',
+            message: 'Payment received. Waiting for provider confirmation.',
+          });
+        }
         return redirectToReturnPage(request, {
           payment: 'failed',
           message: result.message || 'Card payment was not completed.',

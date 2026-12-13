@@ -4,7 +4,11 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import { normalizeEmail } from '@/lib/elections';
+import {
+  canManageElection,
+  isPlatformOwner,
+  normalizeEmail,
+} from '@/lib/elections';
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 
 export async function POST(req, { params }) {
@@ -16,9 +20,9 @@ export async function POST(req, { params }) {
         { status: 401 }
       );
     }
-    if (session.user.role !== 'branch_admin') {
+    if (!isPlatformOwner(session.user)) {
       return NextResponse.json(
-        { success: false, message: 'Only a Branch Admin can look up one voter.' },
+        { success: false, message: 'Only the Platform Owner can look up a voter code.' },
         { status: 403 }
       );
     }
@@ -43,31 +47,26 @@ export async function POST(req, { params }) {
     const election = await Election.findById(id).select(
       '+voters.encryptedVotingCode'
     );
-    if (
-      !election ||
-      String(session.user.electionId || '') !== String(election._id) ||
-      !session.user.branchName
-    ) {
+    if (!election || !canManageElection(session.user, election)) {
       return NextResponse.json(
         { success: false, message: 'You cannot access this election.' },
         { status: 403 }
       );
     }
-    if (election.status !== 'activated' || election.votingStatus !== 'open') {
+    if (election.status !== 'activated') {
       return NextResponse.json(
-        { success: false, message: 'Voter code lookup is available while voting is open.' },
+        { success: false, message: 'Voter code lookup is available for activated elections.' },
         { status: 409 }
       );
     }
 
     const voter = election.voters.find(
       (entry) =>
-        entry.branch === session.user.branchName &&
         entry.membershipId.toLowerCase() === membershipId.toLowerCase()
     );
     if (!voter || !voter.encryptedVotingCode) {
       return NextResponse.json(
-        { success: false, message: 'Voter not found in your branch.' },
+        { success: false, message: 'Voter not found.' },
         { status: 404 }
       );
     }
@@ -78,7 +77,7 @@ export async function POST(req, { params }) {
       actorEmail: normalizeEmail(session.user.email),
       actorRole: String(session.user.role || ''),
       action: 'voter_code_lookup',
-      details: `A voter code was retrieved for a voter in branch ${voter.branch}.`,
+      details: `Platform Owner retrieved a voter code for branch ${voter.branch}.`,
       metadata: {
         membershipId: voter.membershipId,
         branch: voter.branch,

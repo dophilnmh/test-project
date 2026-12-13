@@ -8,12 +8,14 @@ import Organizer from '@/app/models/Organizer';
 import { auth } from '@/app/auth';
 import { sendMailSafe } from '@/lib/mailer';
 import {
+  candidateApplicationsForBranch,
   canViewElection,
   isBranchUser,
   isPlatformOwner,
   normalizeEmail,
   normalizeElectionPayload,
 } from '@/lib/elections';
+import { syncElectionSchedule } from '@/lib/electionSchedule';
 
 function electionSummary(election, user) {
   if (!isBranchUser(user)) return election;
@@ -24,8 +26,13 @@ function electionSummary(election, user) {
     electionDate: election.electionDate,
     status: election.status,
     votingStatus: election.votingStatus,
+    physicalVotingEnabled: election.physicalVotingEnabled,
     branchName: user.branchName,
     branches: [user.branchName],
+    candidateApplications: candidateApplicationsForBranch(
+      election.candidateApplications,
+      user.branchName
+    ),
   };
 }
 
@@ -58,14 +65,17 @@ export async function GET() {
       return NextResponse.json({ success: true, elections: [] });
     }
 
-    const elections = await Election.find(query)
-      .sort({ createdAt: -1 })
-      .lean();
+    const elections = await Election.find(query).sort({ createdAt: -1 });
+    for (const election of elections) {
+      await syncElectionSchedule(election);
+    }
     return NextResponse.json({
       success: true,
       elections: elections
         .filter((election) => canViewElection(session.user, election))
-        .map((election) => electionSummary(election, session.user)),
+        .map((election) =>
+          electionSummary(election.toObject(), session.user)
+        ),
     });
   } catch (error) {
     return NextResponse.json(

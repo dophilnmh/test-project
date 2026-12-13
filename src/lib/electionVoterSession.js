@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { normalizeEmail } from './elections.js';
 
 export const VOTER_SESSION_MAX_AGE_SECONDS = 2 * 60 * 60;
+export const BOOTH_ACCESS_CODE_MAX_AGE_MS = 5 * 60 * 1000;
+export const BOOTH_SESSION_MAX_AGE_SECONDS = 20 * 60;
 
 export function normalizeVoterName(value) {
   return String(value || '')
@@ -30,12 +32,14 @@ export function voterIdentityMatches(voter, { email, fullName, phone }) {
   );
 }
 
-export function createVoterSession() {
+export function createVoterSession(
+  maxAgeSeconds = VOTER_SESSION_MAX_AGE_SECONDS
+) {
   const token = randomBytes(32).toString('base64url');
   return {
     token,
     hash: hashVoterSessionToken(token),
-    expiresAt: new Date(Date.now() + VOTER_SESSION_MAX_AGE_SECONDS * 1000),
+    expiresAt: new Date(Date.now() + maxAgeSeconds * 1000),
   };
 }
 

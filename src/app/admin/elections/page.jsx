@@ -309,6 +309,8 @@ export default function ElectionAdminPage() {
                   <ElectionVoterDirectory
                     electionId={election._id}
                     electionName={election.electionName}
+                    showFullCodes
+                    canResend
                   />
                 </div>
               </article>

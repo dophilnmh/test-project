@@ -12,6 +12,10 @@ import {
   canManageElection,
   normalizeEmail,
 } from '@/lib/elections';
+import {
+  getElectionVotingWindow,
+  syncElectionSchedule,
+} from '@/lib/electionSchedule';
 
 async function writeControlAudit(election, user, action, details, metadata = {}) {
   await ElectionAuditLog.create({
@@ -64,6 +68,7 @@ export async function POST(req, { params }) {
         { status: 403 }
       );
     }
+    await syncElectionSchedule(election);
     if (election.status !== 'activated') {
       return NextResponse.json(
         { success: false, message: 'Activate the election before opening it.' },
@@ -248,6 +253,23 @@ export async function POST(req, { params }) {
     }
 
     if (action === 'open') {
+      const { startAt, endAt } = getElectionVotingWindow(election);
+      const now = new Date();
+      if (startAt && now < startAt) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Voting will open automatically at ${startAt.toLocaleString()}.`,
+          },
+          { status: 409 }
+        );
+      }
+      if (endAt && now >= endAt) {
+        return NextResponse.json(
+          { success: false, message: 'The scheduled election end time has passed.' },
+          { status: 409 }
+        );
+      }
       let smsBalance;
       try {
         smsBalance = await getSMSBalance();

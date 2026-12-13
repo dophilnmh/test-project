@@ -12,6 +12,10 @@ import {
   isPlatformOwner,
 } from '@/lib/elections';
 import {
+  syncElectionSchedule,
+  votingWindowFilter,
+} from '@/lib/electionSchedule';
+import {
   hashVoterSessionToken,
   voterSessionCookieName,
 } from '@/lib/electionVoterSession';
@@ -116,8 +120,9 @@ export async function POST(req, { params }) {
 
     await connect();
     const election = await Election.findById(id).select(
-      '+voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt'
+      '+voters.encryptedReceipt +voters.votingSessionHash +voters.votingSessionExpiresAt +voters.votingSessionMethod'
     );
+    await syncElectionSchedule(election);
     if (
       !election ||
       election.status !== 'activated' ||
@@ -220,6 +225,7 @@ export async function POST(req, { params }) {
             _id: id,
             status: 'activated',
             votingStatus: 'open',
+            ...votingWindowFilter(),
             posts: { $elemMatch: postMatch },
             voters: {
               $elemMatch: {
@@ -303,7 +309,7 @@ export async function POST(req, { params }) {
     }
 
     const updatedElection = await Election.findById(id).select(
-      '+voters.votedPosts +voters.abstainedPosts +voters.encryptedReceipt +voters.receiptIssuedAt +voters.votingSessionHash'
+      '+voters.votedPosts +voters.abstainedPosts +voters.encryptedReceipt +voters.receiptIssuedAt +voters.votingSessionHash +voters.votingSessionMethod'
     );
     const updatedVoter = updatedElection?.voters.find(
       (item) => item.votingSessionHash === sessionHash
@@ -329,7 +335,7 @@ export async function POST(req, { params }) {
       await updatedElection.save();
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: abstain
         ? 'Your abstention was recorded for this post.'
@@ -344,7 +350,21 @@ export async function POST(req, { params }) {
             receiptIssuedAt: updatedVoter.receiptIssuedAt,
           }
         : {}),
+      boothSession: updatedVoter.votingSessionMethod === 'booth',
+      sessionEnded:
+        ballotComplete && updatedVoter.votingSessionMethod === 'booth',
     });
+    response.headers.set('Cache-Control', 'no-store');
+    if (ballotComplete && updatedVoter.votingSessionMethod === 'booth') {
+      response.cookies.set(voterSessionCookieName(id), '', {
+        httpOnly: true,
+        sameSite: 'strict',
+        secure: process.env.NODE_ENV === 'production',
+        path: `/api/elections/${id}`,
+        maxAge: 0,
+      });
+    }
+    return response;
   } catch (error) {
     const duplicateVote = error.message === 'You have already voted for this post.';
     const invalidSession = error.message === 'Voter session is invalid or expired.';

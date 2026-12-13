@@ -118,7 +118,25 @@ export async function POST(req, { params }) {
       );
     }
     if (
+      election.physicalVotingEnabled &&
+      voters.some(
+        (voter) =>
+          !voter.className ||
+          Boolean(voter.email) !== Boolean(voter.phone)
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            'With physical booth voting enabled, every voter needs a class; provide both email and phone for online delivery, or leave both blank for booth-only voters.',
+        },
+        { status: 400 }
+      );
+    }
+    if (
       election.packageSnapshot?.packageId &&
+      !election.physicalVotingEnabled &&
       voters.some(
         (voter) =>
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(voter.email) ||
@@ -181,6 +199,7 @@ export async function POST(req, { params }) {
         importedVoters.push({
           ...previous,
           ...voter,
+          email: voter.email || previous.email || '',
           phone: voter.phone || previous.phone || '',
           votingCodeHash: previous.votingCodeHash,
           votingCodeFingerprint: previous.votingCodeFingerprint,
@@ -253,7 +272,10 @@ export async function POST(req, { params }) {
       `/elections/${election._id}/vote`,
       process.env.NEXTAUTH_URL || new URL(req.url).origin
     ).toString();
-    for (const voter of newVotingCodes) {
+    const smsRecipients = newVotingCodes.filter((voter) =>
+      isValidVoterPhone(voter.phone)
+    );
+    for (const voter of smsRecipients) {
       const delivery = await sendSmsSafe({
         phone: voter.phone,
         message: `Hello ${voter.name}, your voting code for ${election.electionName} is ${voter.code}. Vote here: ${votingUrl}. Keep your code private.`,
@@ -268,14 +290,14 @@ export async function POST(req, { params }) {
         actorEmail: normalizeEmail(session.user.email),
         actorRole: String(session.user.role || ''),
         action: 'voter_codes_sms_sent',
-        details: `SMS voting-code delivery succeeded for ${smsSent} of ${newVotingCodes.length} voters.`,
+        details: `SMS voting-code delivery succeeded for ${smsSent} of ${smsRecipients.length} voters.`,
         metadata: { smsSent, smsFailed: smsFailures.length },
       });
     }
 
     return NextResponse.json({
       success: true,
-      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts. Voting-code SMS delivered to ${smsSent} of ${newVotingCodes.length} voters${smsFailures.length ? `; ${smsFailures.length} delivery${smsFailures.length === 1 ? '' : 'ies'} failed` : ''}.`,
+      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts. Voting-code SMS delivered to ${smsSent} of ${smsRecipients.length} voters${smsFailures.length ? `; ${smsFailures.length} delivery${smsFailures.length === 1 ? '' : 'ies'} failed` : ''}${newVotingCodes.length > smsRecipients.length ? `; ${newVotingCodes.length - smsRecipients.length} voter${newVotingCodes.length - smsRecipients.length === 1 ? '' : 's'} without a phone must use an authorized physical booth` : ''}.`,
       voterCount: voters.length,
       branches: importedBranches,
       branchAccountCount: branchAccounts.length,

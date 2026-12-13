@@ -6,6 +6,7 @@ import MerchOrder from '@/app/models/MerchOrder';
 import VotingTransaction from '@/app/models/VotingTransaction';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
 import ElectionPayment from '@/app/models/ElectionPayment';
+import { confirmElectionPayment } from '@/lib/electionPayment';
 import { POST as processMpesaCallback } from '../../callback/route';
 
 const queryTimes = new Map();
@@ -207,6 +208,23 @@ export async function GET(req, context) {
         const queryResult = await queryMpesaCheckout(checkoutRequestId);
         if (Number(queryResult?.ResultCode) === 0) {
           queryConfirmedPaid = true;
+          if (dbStatus.paymentType === 'election_hosting') {
+            const payment = await ElectionPayment.findOne({
+              checkoutRequestId,
+              status: 'pending',
+            });
+            if (payment) {
+              await confirmElectionPayment(payment, {
+                actorRole: 'mpesa',
+                metadata: {
+                  provider: 'mpesa',
+                  checkoutRequestId,
+                  confirmedByStatusQuery: true,
+                },
+              });
+              dbStatus = await resolveStatusFromDb(checkoutRequestId);
+            }
+          }
           const callbackPayload = {
             Body: {
               stkCallback: {

@@ -57,7 +57,7 @@ export async function GET(_, { params }) {
       voter.branch,
       voter.email,
       voter.phone || '',
-      showFullCodes ? decryptElectionSecret(voter.encryptedVotingCode) : '###',
+      showFullCodes ? decryptElectionSecret(voter.encryptedVotingCode) : '(###)',
     ]);
     await ElectionAuditLog.create({
       electionId: election._id,

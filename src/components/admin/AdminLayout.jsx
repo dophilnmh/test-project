@@ -212,7 +212,7 @@ export const AdminLayout = ({ children }) => {
   };
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex h-screen overflow-hidden bg-background">
       {mobileOpen && (
         <div
           className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm lg:hidden"
@@ -221,7 +221,7 @@ export const AdminLayout = ({ children }) => {
       )}
 
       <aside
-        className={`fixed left-0 top-0 z-50 flex h-full w-72 flex-col border-r border-sidebar-border bg-sidebar p-4 transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed left-0 top-0 z-50 flex h-full w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar p-4 transition-transform lg:static lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -393,7 +393,7 @@ export const AdminLayout = ({ children }) => {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-16 items-center justify-between border-b border-border bg-card/70 px-4 lg:px-6">
           <button className="lg:hidden" onClick={() => setMobileOpen(true)}>
             <Menu className="h-6 w-6 text-foreground" />
@@ -409,7 +409,9 @@ export const AdminLayout = ({ children }) => {
             </h2>
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-4 lg:p-6">{children}</main>
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6">
+          {children}
+        </main>
       </div>
     </div>
   );

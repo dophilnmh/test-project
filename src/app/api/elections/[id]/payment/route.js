@@ -5,8 +5,9 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionPayment from '@/app/models/ElectionPayment';
 import { isElectionSuperAdmin } from '@/lib/elections';
+import { finalizeElectionPaystackPayment } from '@/lib/electionPayment';
 
-export async function GET(_, { params }) {
+export async function GET(request, { params }) {
   try {
     const session = await auth();
     if (!session?.user) {
@@ -23,7 +24,7 @@ export async function GET(_, { params }) {
       );
     }
     await connect();
-    const election = await Election.findById(id)
+    let election = await Election.findById(id)
       .select(
         'electionName cooperativeName electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus'
       )
@@ -48,6 +49,25 @@ export async function GET(_, { params }) {
         { success: false, message: 'Payment details are available after election approval.' },
         { status: 409 }
       );
+    }
+    if (
+      new URL(request.url).searchParams.get('verifyPaystack') === 'true'
+    ) {
+      const payment = await ElectionPayment.findOne({
+        electionId: election._id,
+        method: 'paystack',
+        status: { $in: ['pending', 'paid'] },
+      })
+        .sort({ createdAt: -1 })
+        .select('reference');
+      if (payment) {
+        await finalizeElectionPaystackPayment(payment.reference);
+        election = await Election.findById(id)
+          .select(
+            'electionName cooperativeName electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus'
+          )
+          .lean();
+      }
     }
     const payments = await ElectionPayment.find({ electionId: election._id })
       .select('method status amount currency reference checkoutRequestId resultDesc createdAt paidAt')
