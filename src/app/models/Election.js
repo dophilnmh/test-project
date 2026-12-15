@@ -46,6 +46,7 @@ const voterSchema = new Schema(
     phone: { type: String, default: '', trim: true },
     branch: { type: String, default: '', trim: true },
     className: { type: String, default: '', trim: true },
+    identityNumber: { type: String, default: '', trim: true },
     votingCodeHash: { type: String, default: '', select: false },
     votingCodeFingerprint: { type: String, default: undefined, select: false },
     encryptedVotingCode: { type: String, default: undefined, select: false },

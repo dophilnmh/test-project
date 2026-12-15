@@ -884,7 +884,7 @@ export async function POST(req) {
           event.markModified('competition.contestants');
           await event.save();
         }
-      } else {
+      } else if (paymentType !== 'election_hosting') {
         const event = await Event.findById(meta.eventId);
         if (!event) {
           return NextResponse.json(
@@ -1266,7 +1266,7 @@ export async function POST(req) {
         resultCode: Number(data.ResponseCode ?? 0),
         resultDesc: data.ResponseDescription || 'Checkout request accepted',
       });
-    } else {
+    } else if (paymentType !== 'election_hosting') {
       const event = await Event.findById(meta.eventId);
       if (!event) {
         return NextResponse.json(

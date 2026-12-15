@@ -85,7 +85,7 @@ export async function POST(req, { params }) {
         {
           success: false,
           message:
-            'The voter register must be independently checked against the institution’s official roster before activation.',
+            'The voter register is awaiting review. A platform Super Admin must open Admin > Elections > Election workspace, select Review voter register, compare the entries with the institution’s official roster, and approve it before activation.',
         },
         { status: 409 }
       );

@@ -36,7 +36,7 @@ export async function GET(_, { params }) {
     await connect();
     const election = await Election.findById(id)
       .select(
-        'electionName voterRegisterStatus voterRegisterFingerprint voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote voters.name voters.membershipId voters.branch voters.className'
+        'electionName physicalVotingEnabled voterRegisterStatus voterRegisterFingerprint voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote voters.name voters.membershipId voters.branch voters.className voters.identityNumber'
       )
       .lean();
     if (!election) {
@@ -52,6 +52,7 @@ export async function GET(_, { params }) {
       success: true,
       register: {
         electionName: election.electionName,
+        physicalVotingEnabled: election.physicalVotingEnabled,
         status: election.voterRegisterStatus,
         reviewedAt: election.voterRegisterReviewedAt,
         reviewedBy: election.voterRegisterReviewedBy,
@@ -62,6 +63,7 @@ export async function GET(_, { params }) {
           membershipId: voter.membershipId,
           branch: voter.branch || '',
           className: voter.className || '',
+          identityNumber: voter.identityNumber || '',
         })),
       },
     });
@@ -114,7 +116,7 @@ export async function PATCH(request, { params }) {
     await connect();
     const election = await Election.findById(id)
       .select(
-        'electionName status votingStatus voterRegisterStatus voterRegisterFingerprint voters.name voters.membershipId voters.branch voters.className'
+        'electionName status votingStatus voterRegisterStatus voterRegisterFingerprint voters.name voters.membershipId voters.branch voters.className voters.identityNumber'
       )
       .lean();
     if (!election) {

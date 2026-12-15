@@ -1169,6 +1169,13 @@ export default function ElectionCard({
               institution&apos;s official roster. Any voter-register edit requires a new
               review.
             </p>
+            {election.voterRegisterStatus !== 'approved' ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Uploading submits the register but does not approve it. A platform Super Admin
+                must open the election workspace and select “Review voter register,” compare
+                the entries with the institution&apos;s official roster, then approve it here.
+              </p>
+            ) : null}
             {election.voterRegisterStatus === 'rejected' &&
             election.voterRegisterReviewNote ? (
               <p className="mt-2 text-sm text-destructive">

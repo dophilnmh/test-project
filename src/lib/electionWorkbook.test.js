@@ -13,6 +13,7 @@ describe('parseVoterCsv', () => {
         membershipId: 'M-1',
         branch: 'Nairobi',
         className: '',
+        identityNumber: '',
         email: 'jane@example.com',
         phone: '0712345678',
       },
@@ -95,5 +96,17 @@ describe('parseVoterCsv', () => {
 
     assert.equal(voter.branch, 'North');
     assert.equal(voter.className, 'Form 2');
+  });
+
+  it('parses an identity number in place of class', () => {
+    const [voter] = parseVoterCsv(
+      'Name,Member No,Branch,Identity Number,Email,Phone\n' +
+        'Avery Student,000123,North,ID-009,,'
+    );
+
+    assert.equal(voter.membershipId, '000123');
+    assert.equal(voter.branch, 'North');
+    assert.equal(voter.className, '');
+    assert.equal(voter.identityNumber, 'ID-009');
   });
 });

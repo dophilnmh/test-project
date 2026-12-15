@@ -13,6 +13,7 @@ export function getVoterRegisterFingerprint(voters) {
       name: normalizeVoterName(voter.name),
       branch: String(voter.branch || '').trim().toLowerCase(),
       className: String(voter.className || '').trim().toLowerCase(),
+      identityNumber: String(voter.identityNumber || '').trim().toLowerCase(),
     }))
     .sort((left, right) => left.membershipId.localeCompare(right.membershipId));
   return fingerprintElectionSecret(JSON.stringify(rows));

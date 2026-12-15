@@ -136,7 +136,9 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                         <th className="px-3 py-2">Full name</th>
                         <th className="px-3 py-2">Admission / member no.</th>
                         <th className="px-3 py-2">Branch</th>
-                        <th className="px-3 py-2">Class</th>
+                        <th className="px-3 py-2">
+                          {register.physicalVotingEnabled ? 'Class' : 'Identity number'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -145,7 +147,11 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                           <td className="px-3 py-2">{voter.name}</td>
                           <td className="px-3 py-2">{voter.membershipId}</td>
                           <td className="px-3 py-2">{voter.branch || '—'}</td>
-                          <td className="px-3 py-2">{voter.className || '—'}</td>
+                          <td className="px-3 py-2">
+                            {(register.physicalVotingEnabled
+                              ? voter.className
+                              : voter.identityNumber) || '—'}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -162,7 +168,8 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                       />
                       <span>
                         I independently compared this register with the institution&apos;s official roster.
-                        The admission/member numbers, names, branches, and classes match the source records.
+                        The names, identification numbers, and branches match the source records
+                        {register.physicalVotingEnabled ? ', including classes.' : '.'}
                       </span>
                     </label>
                     <label className="block space-y-1 text-sm">

@@ -49,6 +49,12 @@ function validateVoterRows(headerValues, dataRows) {
   );
   const branchColumn = firstHeader('branch', 'branchname');
   const classColumn = firstHeader('class', 'classname', 'grade', 'form');
+  const identityNumberColumn = firstHeader(
+    'identitynumber',
+    'idnumber',
+    'nationalid',
+    'nationalidnumber'
+  );
   const emailColumn = firstHeader(
     'email',
     'emailaddress',
@@ -91,6 +97,10 @@ function validateVoterRows(headerValues, dataRows) {
       branch: String(row[branchColumn] || '').trim(),
       className:
         classColumn === undefined ? '' : String(row[classColumn] || '').trim(),
+      identityNumber:
+        identityNumberColumn === undefined
+          ? ''
+          : String(row[identityNumberColumn] || '').trim(),
       email:
         emailColumn === undefined
           ? ''
@@ -103,6 +113,7 @@ function validateVoterRows(headerValues, dataRows) {
       !voter.membershipId &&
       !voter.branch &&
       !voter.className &&
+      !voter.identityNumber &&
       !voter.email &&
       !voter.phone
     ) {

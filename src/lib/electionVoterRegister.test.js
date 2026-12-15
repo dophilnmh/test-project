@@ -29,7 +29,7 @@ describe('election voter-register fingerprint', () => {
     }
   });
 
-  it('changes when a voter identity or assigned class changes', () => {
+  it('changes when a voter identity, assigned class, or identity number changes', () => {
     const previousSecret = process.env.AUTH_SECRET;
     process.env.AUTH_SECRET = 'test-secret-for-voter-register';
     try {
@@ -47,6 +47,14 @@ describe('election voter-register fingerprint', () => {
         getVoterRegisterFingerprint(roster),
         getVoterRegisterFingerprint([
           { ...roster[0], className: 'Form 3' },
+        ])
+      );
+      assert.notEqual(
+        getVoterRegisterFingerprint([
+          { ...roster[0], identityNumber: 'ID-001' },
+        ]),
+        getVoterRegisterFingerprint([
+          { ...roster[0], identityNumber: 'ID-002' },
         ])
       );
       assert.notEqual(

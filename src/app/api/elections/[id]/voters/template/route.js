@@ -52,7 +52,9 @@ export async function GET(_, { params }) {
         width: 20,
       },
       { header: 'Branch', key: 'branch', width: 24 },
-      { header: 'Class', key: 'className', width: 20 },
+      election.physicalVotingEnabled
+        ? { header: 'Class', key: 'className', width: 20 }
+        : { header: 'Identity Number', key: 'identityNumber', width: 22 },
       { header: 'Email', key: 'email', width: 32 },
       { header: 'Phone', key: 'phone', width: 20 },
     ];
@@ -78,7 +80,7 @@ export async function GET(_, { params }) {
       [
         election.physicalVotingEnabled
           ? 'Class is required because physical booth voting is enabled.'
-          : 'Class is optional unless physical booth voting is enabled.',
+          : 'Identity Number is optional. Class is not used when physical booth voting is disabled.',
       ],
       ['Full names and Member No values must be unique within this workbook.'],
       ['Email addresses and phone numbers must also be unique when supplied.'],
