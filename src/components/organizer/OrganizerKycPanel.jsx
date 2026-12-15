@@ -124,6 +124,12 @@ export default function OrganizerKycPanel({
           Reviewer note: {kyc.reviewNote}
         </p>
       ) : null}
+      {scope === 'election' && kyc?.status === 'pending' ? (
+        <p className="text-sm text-muted-foreground">
+          Activation remains locked until a platform Super Admin approves this
+          submission. Super Admins review it from Admin → Users.
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}

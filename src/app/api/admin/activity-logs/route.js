@@ -48,152 +48,189 @@ export async function GET(req) {
     const page = normalizePage(searchParams.get('page'));
     const limit = normalizeLimit(searchParams.get('limit'));
     const category = String(searchParams.get('category') || 'all').trim();
-    const q = String(searchParams.get('q') || '').trim();
+    const q = String(searchParams.get('q') || '').trim().slice(0, 100);
     const from = normalizeDate(searchParams.get('from'));
     const to = normalizeDate(searchParams.get('to'));
     const dateFilter = {};
     if (from) dateFilter.$gte = from;
     if (to) dateFilter.$lte = to;
 
+    const escapedQuery = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const centralFilter = {};
     if (category !== 'all') centralFilter.category = category;
     if (Object.keys(dateFilter).length) centralFilter.createdAt = dateFilter;
     if (q) {
       centralFilter.$or = [
-        { action: { $regex: q, $options: 'i' } },
-        { actorName: { $regex: q, $options: 'i' } },
-        { actorEmail: { $regex: q, $options: 'i' } },
-        { targetLabel: { $regex: q, $options: 'i' } },
-        { details: { $regex: q, $options: 'i' } },
+        { action: { $regex: escapedQuery, $options: 'i' } },
+        { actorName: { $regex: escapedQuery, $options: 'i' } },
+        { actorEmail: { $regex: escapedQuery, $options: 'i' } },
+        { actorRole: { $regex: escapedQuery, $options: 'i' } },
+        { targetLabel: { $regex: escapedQuery, $options: 'i' } },
+        { details: { $regex: escapedQuery, $options: 'i' } },
+        { ipAddress: { $regex: escapedQuery, $options: 'i' } },
       ];
     }
 
-    const centralLimit = 500;
-    const [central, electionEntries, ticketEntries] = await Promise.all([
-      ActivityLog.find(centralFilter)
-        .sort({ createdAt: -1 })
-        .limit(centralLimit)
-        .lean(),
-      category === 'all' || category === 'elections'
-        ? ElectionAuditLog.find(
-            Object.keys(dateFilter).length ? { createdAt: dateFilter } : {}
-          )
-            .sort({ createdAt: -1 })
-            .limit(500)
-            .lean()
-        : [],
-      category === 'all' || category === 'tickets'
-        ? TicketVerificationAudit.find(
-            Object.keys(dateFilter).length ? { checkedAt: dateFilter } : {}
-          )
-            .sort({ checkedAt: -1 })
-            .limit(500)
-            .lean()
-        : [],
-    ]);
-
-    const electionIds = [
-      ...new Set(electionEntries.map((entry) => String(entry.electionId || ''))),
-    ].filter(Boolean);
-    const organizerIds = [
-      ...new Set(ticketEntries.map((entry) => String(entry.organizerId || ''))),
-    ].filter(Boolean);
-    const [elections, organizers] = await Promise.all([
-      Election.find({ _id: { $in: electionIds } })
-        .select('electionName')
-        .lean(),
-      Organizer.find({ _id: { $in: organizerIds } })
-        .select('organizationName')
-        .lean(),
-    ]);
-    const electionNames = new Map(
-      elections.map((item) => [String(item._id), item.electionName])
-    );
-    const organizerNames = new Map(
-      organizers.map((item) => [String(item._id), item.organizationName])
-    );
-
-    const qLower = q.toLowerCase();
-    const rows = [
-      ...central.map((entry) => ({
-        id: String(entry._id),
-        createdAt: entry.createdAt,
-        category: entry.category || 'system',
-        actorName: entry.actorName || '',
-        actorEmail: entry.actorEmail || '',
-        actorRole: entry.actorRole || '',
-        action: entry.action,
-        targetType: entry.targetType || '',
-        targetLabel: entry.targetLabel || '',
-        details: entry.details || '',
-        ipAddress: entry.ipAddress || '',
-      })),
-      ...electionEntries.map((entry) => {
-        const electionName =
-          electionNames.get(String(entry.electionId)) || 'Election';
-        return {
-          id: String(entry._id),
-          createdAt: entry.createdAt,
-          category: 'elections',
-          actorName: '',
-          actorEmail: entry.actorEmail || '',
-          actorRole: entry.actorRole || '',
-          action: entry.action,
-          targetType: 'Election',
-          targetLabel: electionName,
-          details: entry.details || '',
-          ipAddress: '',
-        };
-      }),
-      ...ticketEntries.map((entry) => ({
-        id: String(entry._id),
-        createdAt: entry.checkedAt || entry.createdAt,
-        category: 'tickets',
-        actorName: '',
-        actorEmail: entry.verifier || '',
-        actorRole: 'ticket verifier',
-        action: `ticket_${entry.outcome || 'checked'}`,
-        targetType: 'Ticket',
-        targetLabel:
-          entry.eventTitle ||
-          organizerNames.get(String(entry.organizerId)) ||
-          entry.ticketCode ||
-          '',
-        details: entry.message || '',
-        ipAddress: '',
-      })),
-    ].filter((row) => {
-      if (!q) return true;
-      return [
-        row.action,
-        row.actorName,
-        row.actorEmail,
-        row.actorRole,
-        row.targetLabel,
-        row.details,
-      ].some((value) => String(value || '').toLowerCase().includes(qLower));
-    });
-
-    rows.sort(
-      (a, b) =>
-        new Date(b.createdAt || 0).getTime() -
-        new Date(a.createdAt || 0).getTime()
-    );
-
-    const total = rows.length;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const searchFields = [
+      'action',
+      'actorName',
+      'actorEmail',
+      'actorRole',
+      'targetLabel',
+      'details',
+      'ipAddress',
+    ];
+    const searchStage = q
+      ? [
+          {
+            $match: {
+              $or: searchFields.map((field) => ({
+                [field]: { $regex: escapedQuery, $options: 'i' },
+              })),
+            },
+          },
+        ]
+      : [];
     const skip = (page - 1) * limit;
-    const paged = rows.slice(skip, skip + limit);
+    const pipeline = [
+      { $match: centralFilter },
+      {
+        $project: {
+          _id: 0,
+          id: { $toString: '$_id' },
+          createdAt: 1,
+          category: { $ifNull: ['$category', 'system'] },
+          actorName: { $ifNull: ['$actorName', ''] },
+          actorEmail: { $ifNull: ['$actorEmail', ''] },
+          actorRole: { $ifNull: ['$actorRole', ''] },
+          action: 1,
+          targetType: { $ifNull: ['$targetType', ''] },
+          targetLabel: { $ifNull: ['$targetLabel', ''] },
+          details: { $ifNull: ['$details', ''] },
+          outcome: { $ifNull: ['$outcome', 'succeeded'] },
+          ipAddress: { $ifNull: ['$ipAddress', ''] },
+        },
+      },
+    ];
+    if (category === 'all' || category === 'elections') {
+      pipeline.push({
+        $unionWith: {
+          coll: ElectionAuditLog.collection.name,
+          pipeline: [
+            ...(Object.keys(dateFilter).length
+              ? [{ $match: { createdAt: dateFilter } }]
+              : []),
+            {
+              $lookup: {
+                from: Election.collection.name,
+                localField: 'electionId',
+                foreignField: '_id',
+                as: 'election',
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: { $toString: '$_id' },
+                createdAt: 1,
+                category: { $literal: 'elections' },
+                actorName: { $literal: '' },
+                actorEmail: { $ifNull: ['$actorEmail', ''] },
+                actorRole: { $ifNull: ['$actorRole', ''] },
+                action: 1,
+                targetType: { $literal: 'Election' },
+                targetLabel: {
+                  $ifNull: [
+                    { $arrayElemAt: ['$election.electionName', 0] },
+                    'Election',
+                  ],
+                },
+                details: { $ifNull: ['$details', ''] },
+                outcome: { $ifNull: ['$metadata.outcome', 'succeeded'] },
+                ipAddress: { $ifNull: ['$ipAddress', ''] },
+              },
+            },
+            ...searchStage,
+          ],
+        },
+      });
+    }
+    if (category === 'all' || category === 'tickets') {
+      pipeline.push({
+        $unionWith: {
+          coll: TicketVerificationAudit.collection.name,
+          pipeline: [
+            ...(Object.keys(dateFilter).length
+              ? [{ $match: { checkedAt: dateFilter } }]
+              : []),
+            {
+              $lookup: {
+                from: Organizer.collection.name,
+                localField: 'organizerId',
+                foreignField: '_id',
+                as: 'organizer',
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                id: { $toString: '$_id' },
+                createdAt: { $ifNull: ['$checkedAt', '$createdAt'] },
+                category: { $literal: 'tickets' },
+                actorName: { $literal: '' },
+                actorEmail: { $ifNull: ['$verifier', ''] },
+                actorRole: { $literal: 'ticket verifier' },
+                action: {
+                  $concat: ['ticket_', { $ifNull: ['$outcome', 'checked'] }],
+                },
+                targetType: { $literal: 'Ticket' },
+                targetLabel: {
+                  $ifNull: [
+                    '$eventTitle',
+                    {
+                      $ifNull: [
+                        { $arrayElemAt: ['$organizer.organizationName', 0] },
+                        { $ifNull: ['$ticketCode', ''] },
+                      ],
+                    },
+                  ],
+                },
+                details: { $ifNull: ['$message', ''] },
+                outcome: { $ifNull: ['$outcome', 'succeeded'] },
+                ipAddress: { $ifNull: ['$ipAddress', ''] },
+              },
+            },
+            ...searchStage,
+          ],
+        },
+      });
+    }
+    pipeline.push(
+      { $sort: { createdAt: -1, id: -1 } },
+      {
+        $facet: {
+          logs: [{ $skip: skip }, { $limit: limit }],
+          total: [{ $count: 'count' }],
+        },
+      }
+    );
+
+    const [result = { logs: [], total: [] }] = await ActivityLog.aggregate(
+      pipeline
+    );
+    const total = result.total[0]?.count || 0;
+    const logs = result.logs || [];
+    const calculatedTotalPages = Math.max(1, Math.ceil(total / limit));
 
     return NextResponse.json({
       success: true,
-      logs: paged,
+      logs,
       pagination: {
         page,
         limit,
         total,
-        totalPages,
-        hasNextPage: page < totalPages,
+        totalPages: calculatedTotalPages,
+        hasNextPage: page < calculatedTotalPages,
         hasPrevPage: page > 1,
       },
     });

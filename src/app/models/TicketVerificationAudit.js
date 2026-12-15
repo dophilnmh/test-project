@@ -40,6 +40,8 @@ const ticketVerificationAuditSchema = new Schema(
     tierName: { type: String, default: '' },
     quantity: { type: Number, default: 0 },
     message: { type: String, default: '' },
+    ipAddress: { type: String, default: '' },
+    userAgent: { type: String, default: '', maxlength: 500 },
     requestSource: {
       type: String,
       enum: ['manual', 'scan', 'unknown'],

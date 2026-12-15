@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
+import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
+import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import ElectionVoterRegisterReview from '@/components/admin/ElectionVoterRegisterReview';
 import {
@@ -13,6 +15,7 @@ import {
   isBranchUser,
   isElectionSuperAdmin,
 } from '@/lib/elections';
+import { isElectionEnded } from '@/lib/electionEndTime';
 
 async function getData(response) {
   const data = await response.json();
@@ -542,9 +545,20 @@ export default function ElectionCard({
   return (
     <article className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
       {error ? (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          <p>{error}</p>
+          {error.includes('Organizer KYC') ? (
+            <Link
+              href="/elections#election-organizer-kyc"
+              className="mt-1 inline-block font-semibold underline"
+            >
+              Open Election Organizer KYC
+            </Link>
+          ) : null}
+        </div>
       ) : null}
       {message ? (
         <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
@@ -669,15 +683,28 @@ export default function ElectionCard({
         </div>
       ) : null}
 
-      {manager &&
-      ['draft', 'pending_approval', 'approved', 'rejected'].includes(election.status) &&
-      election.votingStatus === 'closed' &&
-      !election.openedAt ? (
+      {(manager &&
+        ['draft', 'pending_approval', 'approved', 'rejected'].includes(election.status) &&
+        election.votingStatus === 'closed' &&
+        !election.openedAt) ||
+      (isPlatformOwner && isElectionEnded(election)) ? (
         <ElectionDeleteAction
           electionId={election._id}
           electionName={election.electionName}
+          isEnded={isElectionEnded(election)}
           onDeleted={onRefresh}
         />
+      ) : null}
+      {electionSuperAdmin &&
+      active &&
+      election.votingStatus === 'open' ? (
+        <ElectionEndTimeAdjustment
+          election={election}
+          onRequested={onRefresh}
+        />
+      ) : null}
+      {electionSuperAdmin ? (
+        <ElectionDisputePanel election={election} />
       ) : null}
 
       {manager || branchUser ? (
@@ -1391,6 +1418,9 @@ export default function ElectionCard({
               >
                 <p className="font-semibold">
                   {new Date(entry.createdAt).toLocaleString()} · {entry.action}
+                </p>
+                <p className="text-muted-foreground">
+                  IP address: {entry.ipAddress || 'Unavailable'}
                 </p>
                 <p className="mt-1">
                   {entry.actorEmail || entry.metadata?.username || 'Voter'} ·{' '}

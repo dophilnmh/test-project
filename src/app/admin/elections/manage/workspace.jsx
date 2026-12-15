@@ -688,7 +688,7 @@ export default function ElectionWorkspace({
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {isPlatformOwner
-                      ? `${elections.length} total · ${pendingCount} pending Platform Owner review. Elections awaiting activation can be deleted after email OTP confirmation; active election records remain protected.`
+                      ? `${elections.length} total · ${pendingCount} pending Platform Owner review. Elections awaiting activation can be deleted after email OTP confirmation; ended elections can be permanently deleted by a Super Admin after OTP confirmation.`
                       : 'Only elections assigned to your account are shown'}
                   </p>
                 </div>

@@ -73,6 +73,7 @@ export async function GET(req, { params }) {
             action: entry.action,
             details: entry.details,
             metadata: entry.metadata || {},
+            ipAddress: entry.ipAddress || '',
           })),
         },
         { headers: { 'Cache-Control': 'no-store' } }
@@ -84,6 +85,7 @@ export async function GET(req, { params }) {
       entry.actorRole,
       entry.action,
       entry.details,
+      entry.ipAddress || '',
       JSON.stringify(entry.metadata || {}),
     ]);
 
@@ -94,7 +96,7 @@ export async function GET(req, { params }) {
       pdf.text(`${election.electionName} - Audit Log`, 32, 32);
       autoTable(pdf, {
         startY: 48,
-        head: [['Timestamp (UTC)', 'Actor', 'Role', 'Action', 'Details', 'Metadata']],
+        head: [['Timestamp (UTC)', 'Actor', 'Role', 'Action', 'Details', 'IP address', 'Metadata']],
         body: rows,
         styles: { fontSize: 7, cellPadding: 4, overflow: 'linebreak' },
         headStyles: { fillColor: [30, 64, 105] },
@@ -104,7 +106,8 @@ export async function GET(req, { params }) {
           2: { cellWidth: 75 },
           3: { cellWidth: 100 },
           4: { cellWidth: 190 },
-          5: { cellWidth: 190 },
+          5: { cellWidth: 100 },
+          6: { cellWidth: 190 },
         },
       });
       return new Response(Buffer.from(pdf.output('arraybuffer')), {
@@ -124,6 +127,7 @@ export async function GET(req, { params }) {
         { header: 'Role', key: 'role', width: 22 },
         { header: 'Action', key: 'action', width: 28 },
         { header: 'Details', key: 'details', width: 60 },
+        { header: 'IP address', key: 'ipAddress', width: 24 },
         { header: 'Metadata', key: 'metadata', width: 60 },
       ],
       rows

@@ -336,7 +336,7 @@ export async function PATCH(req) {
       (item) => item.status === 'fulfilled' && item.value?.ok
     ).length;
 
-    await Promise.allSettled(
+    const auditLogResults = await Promise.allSettled(
       targetIds.map((targetId) => {
         const organizer = organizerMap.get(targetId);
         return writeActivity({
@@ -356,6 +356,9 @@ export async function PATCH(req) {
         });
       })
     );
+    const auditLogFailures = auditLogResults.filter(
+      (result) => result.status === 'rejected'
+    ).length;
 
     return NextResponse.json({
       success: true,
@@ -367,6 +370,10 @@ export async function PATCH(req) {
       status: nextStatus,
       organizerIds: targetIds,
       notificationsSent,
+      auditLogWarning:
+        auditLogFailures > 0
+          ? `Organizer update succeeded, but activity logging failed for ${auditLogFailures} account(s).`
+          : '',
     });
   } catch (error) {
     return NextResponse.json(
@@ -442,7 +449,7 @@ export async function DELETE(req) {
       User.deleteMany({ email: { $in: organizerEmails }, role: 'organizer' }),
     ]);
 
-    await Promise.allSettled(
+    const auditLogResults = await Promise.allSettled(
       organizers.map((organizer) =>
         writeActivity({
           req,
@@ -456,10 +463,17 @@ export async function DELETE(req) {
         })
       )
     );
+    const auditLogFailures = auditLogResults.filter(
+      (result) => result.status === 'rejected'
+    ).length;
 
     return NextResponse.json({
       success: true,
       deletedCount: organizers.length,
+      auditLogWarning:
+        auditLogFailures > 0
+          ? `Organizer deletion succeeded, but activity logging failed for ${auditLogFailures} account(s).`
+          : '',
       message:
         organizers.length === 1
           ? 'Organizer account deleted. Events and payment history were retained.'

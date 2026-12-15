@@ -6,11 +6,14 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
 import ElectionVote from '@/app/models/ElectionVote';
+import { isElectionEnded } from '@/lib/electionEndTime';
 import { sendMailSafe } from '@/lib/mailer';
 import {
   canManageElection,
+  isPlatformOwner,
   normalizeEmail,
 } from '@/lib/elections';
+import { syncElectionSchedule } from '@/lib/electionSchedule';
 
 function hashCode(code) {
   return createHash('sha256').update(String(code)).digest('hex');
@@ -62,7 +65,7 @@ export async function POST(_, { params }) {
     }
 
     await connect();
-    const election = await Election.findById(id).lean();
+    const election = await Election.findById(id);
 
     if (!election) {
       return NextResponse.json(
@@ -70,31 +73,47 @@ export async function POST(_, { params }) {
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    await syncElectionSchedule(election);
+    const ended = isElectionEnded(election);
+    const preActivation = [
+      'draft',
+      'pending_approval',
+      'approved',
+      'rejected',
+    ].includes(election.status);
+    if (
+      !canManageElection(session.user, election) ||
+      (ended && !isPlatformOwner(session.user))
+    ) {
       return NextResponse.json(
         { success: false, message: 'You cannot delete this election.' },
         { status: 403 }
       );
     }
-    if (
-      !['draft', 'pending_approval', 'approved', 'rejected'].includes(
-        election.status
-      )
-    ) {
+    if (!preActivation && !ended) {
       return NextResponse.json(
-        { success: false, message: 'Only elections awaiting activation can be deleted.' },
+        { success: false, message: 'Only elections awaiting activation or elections that have ended can be deleted.' },
+        { status: 409 }
+      );
+    }
+    if (election.votingStatus !== 'closed') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Voting must be closed before an election can be deleted.',
+        },
         { status: 409 }
       );
     }
     if (
-      election.votingStatus !== 'closed' ||
-      election.openedAt ||
-      (await ElectionVote.exists({ electionId: election._id }))
+      preActivation &&
+      (election.openedAt ||
+        (await ElectionVote.exists({ electionId: election._id })))
     ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'An election with voting activity cannot be deleted.',
+          message: 'An election with voting activity cannot be deleted before it has ended.',
         },
         { status: 409 }
       );
@@ -121,14 +140,14 @@ export async function POST(_, { params }) {
       html: [
         '<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172033">',
         '<h2>Confirm election deletion</h2>',
-        '<p>Use this one-time code to permanently delete the election setup.</p>',
+        '<p>Use this one-time code to permanently delete the election and all linked ballots, reports, payments, audit records, and branch accounts.</p>',
         `<p><strong>Election:</strong> ${escapeHtml(election.electionName)}</p>`,
         `<p style="font-size:24px;letter-spacing:5px"><strong>${otp}</strong></p>`,
         '<p>This code expires in 30 minutes and can be used once.</p>',
         '</div>',
       ].join(''),
       text: [
-        `Election delete OTP for ${election.electionName}: ${otp}.`,
+        `Election delete OTP for ${election.electionName}: ${otp}. This permanently deletes the election and all linked data.`,
         'It expires in 30 minutes and can be used once.',
       ].join(' '),
     });

@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import connect from '@/app/utils/db';
 import { auth } from '@/app/auth';
 import Organizer from '@/app/models/Organizer';
 import TicketOrder from '@/app/models/TicketOrder';
 import TicketVerificationAudit from '@/app/models/TicketVerificationAudit';
+import { getRequestMetadata } from '@/lib/activityLog';
 
 function normalizeText(value) {
   return String(value || '').trim();
@@ -29,25 +31,31 @@ async function persistAudit({
   quantity = 0,
   message = '',
   requestSource = 'unknown',
+  req,
+  session,
 }) {
-  try {
-    if (!organizerId || !ticketCode || !outcome) return;
+  if (!organizerId || !ticketCode || !outcome) return;
 
-    await TicketVerificationAudit.create({
-      organizerId,
-      verifier: String(verifier || '').toLowerCase(),
-      ticketCode: String(ticketCode || '').toUpperCase(),
-      outcome,
-      checkedAt: checkedAt ? new Date(checkedAt) : new Date(),
-      eventTitle: String(eventTitle || ''),
-      tierName: String(tierName || ''),
-      quantity: Math.max(0, Number(quantity || 0)),
-      message: String(message || ''),
-      requestSource: ['manual', 'scan'].includes(requestSource)
-        ? requestSource
-        : 'unknown',
-    });
-  } catch {}
+  const record = {
+    organizerId,
+    verifier: String(verifier || '').toLowerCase(),
+    ticketCode: String(ticketCode || '').toUpperCase(),
+    outcome,
+    checkedAt: checkedAt ? new Date(checkedAt) : new Date(),
+    eventTitle: String(eventTitle || ''),
+    tierName: String(tierName || ''),
+    quantity: Math.max(0, Number(quantity || 0)),
+    message: String(message || ''),
+    requestSource: ['manual', 'scan'].includes(requestSource)
+      ? requestSource
+      : 'unknown',
+    ...getRequestMetadata(req),
+  };
+  if (session) {
+    await TicketVerificationAudit.create([record], { session });
+  } else {
+    await TicketVerificationAudit.create(record);
+  }
 }
 
 export async function POST(req) {
@@ -93,6 +101,7 @@ export async function POST(req) {
         checkedAt: audit.checkedAt,
         message: 'Ticket code and entry code are required',
         requestSource,
+        req,
       });
 
       return NextResponse.json(
@@ -128,6 +137,7 @@ export async function POST(req) {
         checkedAt: audit.checkedAt,
         message: 'Ticket not found for this organizer or code mismatch',
         requestSource,
+        req,
       });
 
       return NextResponse.json(
@@ -159,6 +169,7 @@ export async function POST(req) {
         quantity: Number(order.quantity || 0),
         message: 'Ticket already verified and used',
         requestSource,
+        req,
       });
 
       return NextResponse.json(
@@ -179,29 +190,74 @@ export async function POST(req) {
       );
     }
 
-    order.entryStatus = 'verified';
-    order.entryVerifiedAt = new Date();
-    order.entryVerifiedBy = String(session.user.email || '').toLowerCase();
-    await order.save();
-
     const audit = createAuditPayload({
       outcome: 'verified',
       sessionEmail: session.user.email,
       ticketCode: order.ticketCode,
     });
 
-    await persistAudit({
-      organizerId: organizer._id,
-      verifier: audit.verifier,
-      ticketCode: audit.ticketCode,
-      outcome: audit.outcome,
-      checkedAt: audit.checkedAt,
-      eventTitle: order.eventTitle,
-      tierName: order.tierName,
-      quantity: Number(order.quantity || 0),
-      message: 'Ticket verified successfully',
-      requestSource,
-    });
+    const verifiedAt = new Date(audit.checkedAt);
+    const dbSession = await mongoose.startSession();
+    let updated = false;
+    try {
+      await dbSession.withTransaction(async () => {
+        updated = false;
+        const result = await TicketOrder.updateOne(
+          { _id: order._id, entryStatus: { $ne: 'verified' } },
+          {
+            $set: {
+              entryStatus: 'verified',
+              entryVerifiedAt: verifiedAt,
+              entryVerifiedBy: String(session.user.email || '').toLowerCase(),
+            },
+          },
+          { session: dbSession }
+        );
+        if (!result.modifiedCount) return;
+        updated = true;
+        await persistAudit({
+          organizerId: organizer._id,
+          verifier: audit.verifier,
+          ticketCode: audit.ticketCode,
+          outcome: audit.outcome,
+          checkedAt: audit.checkedAt,
+          eventTitle: order.eventTitle,
+          tierName: order.tierName,
+          quantity: Number(order.quantity || 0),
+          message: 'Ticket verified successfully',
+          requestSource,
+          req,
+          session: dbSession,
+        });
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+
+    if (!updated) {
+      await persistAudit({
+        organizerId: organizer._id,
+        verifier: audit.verifier,
+        ticketCode: audit.ticketCode,
+        outcome: 'already_used',
+        checkedAt: audit.checkedAt,
+        eventTitle: order.eventTitle,
+        tierName: order.tierName,
+        quantity: Number(order.quantity || 0),
+        message: 'Ticket was verified by another request.',
+        requestSource,
+        req,
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          errorCode: 'ALREADY_USED',
+          message: 'Ticket has already been used',
+          audit: { ...audit, outcome: 'already_used' },
+        },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -213,7 +269,7 @@ export async function POST(req) {
         tierName: order.tierName,
         quantity: Number(order.quantity || 0),
         paidAt: order.paidAt,
-        verifiedAt: order.entryVerifiedAt,
+        verifiedAt,
       },
     });
   } catch (error) {

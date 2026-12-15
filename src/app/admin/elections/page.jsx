@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
+import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
+import { isElectionEnded } from '@/lib/electionEndTime';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -37,6 +39,7 @@ export default function ElectionAdminPage() {
   const [packages, setPackages] = useState([]);
   const [elections, setElections] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [disputes, setDisputes] = useState([]);
   const [form, setForm] = useState(EMPTY_PACKAGE);
   const [editingId, setEditingId] = useState('');
   const [busy, setBusy] = useState('');
@@ -53,6 +56,7 @@ export default function ElectionAdminPage() {
       setPackages(packageData.packages || []);
       setElections(electionData.elections || []);
       setPayments(electionData.payments || []);
+      setDisputes(electionData.disputes || []);
     } catch (loadError) {
       setError(loadError.message || 'Unable to load election administration.');
     }
@@ -169,8 +173,95 @@ export default function ElectionAdminPage() {
     }
   }
 
+  async function reviewEndTimeAdjustment(election, adjustment, action) {
+    let reviewNote = '';
+    if (action === 'reject') {
+      reviewNote =
+        window.prompt('Enter the reason for rejecting this end-time adjustment:') || '';
+      if (!reviewNote.trim()) return;
+    } else if (
+      !window.confirm(
+        `Approve the request to extend "${election.electionName}" until ${new Date(adjustment.requestedEndAt).toLocaleString()}?`
+      )
+    ) {
+      return;
+    }
+
+    async function reviewDispute(dispute, status) {
+      let resolution = '';
+      if (['resolved', 'rejected'].includes(status)) {
+        resolution =
+          window.prompt(
+            status === 'resolved'
+              ? 'Enter the resolution and decision for this dispute:'
+              : 'Enter the reason for rejecting this dispute:'
+          ) || '';
+        if (resolution.trim().length < 5) return;
+      } else if (
+        !window.confirm('Mark this dispute as under review?')
+      ) {
+        return;
+      }
+
+      const busyId = `dispute:${dispute._id}`;
+      setBusy(busyId);
+      setError('');
+      setNotice('');
+      try {
+        const data = await readJson(
+          await fetch(
+            `/api/elections/${dispute.electionId}/disputes/${dispute._id}`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status, resolution }),
+            }
+          )
+        );
+        setNotice(data.message || 'Dispute review saved.');
+        await loadData();
+      } catch (reviewError) {
+        setError(reviewError.message || 'Unable to review this dispute.');
+      } finally {
+        setBusy('');
+      }
+    }
+
+    const requestBusyId = `${election._id}:${adjustment._id}`;
+    setBusy(requestBusyId);
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(
+        await fetch(`/api/elections/${election._id}/end-time-adjustment`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requestId: adjustment._id,
+            action,
+            reviewNote,
+          }),
+        })
+      );
+      setNotice(data.message || `End-time adjustment ${action}d.`);
+      await loadData();
+    } catch (reviewError) {
+      setError(reviewError.message || 'Unable to review this adjustment request.');
+    } finally {
+      setBusy('');
+    }
+  }
+
   const pending = elections.filter(
     (election) => election.status === 'pending_approval'
+  );
+  const pendingEndTimeAdjustments = elections.flatMap((election) =>
+    (election.endTimeAdjustmentRequests || [])
+      .filter((adjustment) => adjustment.status === 'pending')
+      .map((adjustment) => ({ election, adjustment }))
+  );
+  const openDisputes = disputes.filter((dispute) =>
+    ['open', 'under_review'].includes(dispute.status)
   );
 
   return (
@@ -275,6 +366,142 @@ export default function ElectionAdminPage() {
           </section>
 
           <section className="space-y-3">
+            <h2 className="text-xl font-semibold">
+              Election disputes ({openDisputes.length})
+            </h2>
+            {openDisputes.length ? openDisputes.map((dispute) => {
+              const election = elections.find(
+                (item) => String(item._id) === String(dispute.electionId)
+              );
+              const busyId = `dispute:${dispute._id}`;
+              return (
+                <article
+                  key={dispute._id}
+                  className="space-y-3 rounded-xl border border-border bg-card p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold">{dispute.title}</h3>
+                      <p className="text-sm text-muted-foreground">
+                        {election?.electionName || 'Election'} · {dispute.category.replaceAll('_', ' ')} · filed by {dispute.filedByEmail}
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap text-sm">{dispute.statement}</p>
+                      <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                        {(dispute.evidence || []).map((evidence) => (
+                          <a
+                            key={evidence.evidenceId}
+                            href={`/api/elections/${dispute.electionId}/disputes/${dispute._id}/evidence/${evidence.evidenceId}`}
+                            className="text-primary underline"
+                          >
+                            {evidence.fileName} · SHA-256 {evidence.sha256.slice(0, 12)}…
+                          </a>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Status: {dispute.status.replaceAll('_', ' ')}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy === busyId || dispute.status === 'under_review'}
+                        onClick={() => reviewDispute(dispute, 'under_review')}
+                        className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-60"
+                      >
+                        Mark under review
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy === busyId}
+                        onClick={() => reviewDispute(dispute, 'resolved')}
+                        className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                      >
+                        Resolve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy === busyId}
+                        onClick={() => reviewDispute(dispute, 'rejected')}
+                        className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                  {dispute.resolution ? (
+                    <p className="text-sm text-muted-foreground">{dispute.resolution}</p>
+                  ) : null}
+                </article>
+              );
+            }) : (
+              <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                No open election disputes.
+              </p>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold">
+              End-time adjustment requests ({pendingEndTimeAdjustments.length})
+            </h2>
+            {pendingEndTimeAdjustments.length ? pendingEndTimeAdjustments.map(
+              ({ election, adjustment }) => {
+                const requestBusyId = `${election._id}:${adjustment._id}`;
+                return (
+                  <article
+                    key={requestBusyId}
+                    className="rounded-xl border border-border bg-card p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <h3 className="font-semibold">{election.electionName}</h3>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Requested by {adjustment.requestedByEmail} ·{' '}
+                          {adjustment.reason === 'system_downtime'
+                            ? 'Recover system downtime'
+                            : 'Other valid reason'}
+                        </p>
+                        <p className="mt-2 text-sm">{adjustment.details}</p>
+                        <p className="mt-1 text-sm">
+                          Current end: {new Date(election.electionEndAt).toLocaleString()}
+                          {' · '}Proposed end:{' '}
+                          {new Date(adjustment.requestedEndAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={busy === requestBusyId}
+                          onClick={() =>
+                            reviewEndTimeAdjustment(election, adjustment, 'approve')
+                          }
+                          className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy === requestBusyId}
+                          onClick={() =>
+                            reviewEndTimeAdjustment(election, adjustment, 'reject')
+                          }
+                          className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              }
+            ) : (
+              <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                No pending end-time adjustment requests.
+              </p>
+            )}
+          </section>
+
+          <section className="space-y-3">
             <h2 className="text-xl font-semibold">Election registry</h2>
             {elections.length ? elections.map((election) => (
               <article key={election._id} className="rounded-xl border border-border bg-card p-4">
@@ -304,6 +531,15 @@ export default function ElectionAdminPage() {
                       onDeleted={loadData}
                     />
                   </div>
+                ) : isElectionEnded(election) ? (
+                  <div className="mt-4">
+                    <ElectionDeleteAction
+                      electionId={election._id}
+                      electionName={election.electionName}
+                      isEnded
+                      onDeleted={loadData}
+                    />
+                  </div>
                 ) : null}
                 <div className="mt-4">
                   <ElectionVoterDirectory
@@ -312,6 +548,9 @@ export default function ElectionAdminPage() {
                     showFullCodes
                     canResend
                   />
+                </div>
+                <div className="mt-4">
+                  <ElectionDisputePanel election={election} />
                 </div>
               </article>
             )) : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No elections have been requested.</p>}

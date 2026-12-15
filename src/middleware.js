@@ -4,15 +4,33 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { auth } from './app/auth';
 import {
+  recordApiMutation,
+  shouldAuditApiRequest,
+} from './lib/activityLog';
+import {
   canAccessPath,
   getElectionDestination,
   getRoleHome,
 } from './lib/roleRedirect';
 
 export async function middleware(req) {
+  const path = req.nextUrl.pathname;
   const session = await auth();
 
-  const path = req.nextUrl.pathname;
+  if (path.startsWith('/api/') && shouldAuditApiRequest(req)) {
+    try {
+      await recordApiMutation(req, session?.user);
+    } catch (error) {
+      console.error('Unable to write the API action audit record:', error);
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'The action was not processed because its audit record could not be saved. Please retry.',
+        },
+        { status: 503, headers: { 'Retry-After': '5' } }
+      );
+    }
+  }
 
   console.log('🛡️ Middleware path:', path);
   console.log('🛡️ Session:', session ? 'EXISTS' : 'NULL');
@@ -81,6 +99,7 @@ export async function middleware(req) {
 
 export const config = {
   matcher: [
+    '/api/:path*',
     '/dashboard',
     '/admin/:path*',
     '/elections',

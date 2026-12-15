@@ -16,6 +16,8 @@ const electionAuditLogSchema = new Schema(
     action: { type: String, required: true, trim: true },
     details: { type: String, default: '', trim: true },
     metadata: { type: Schema.Types.Mixed, default: {} },
+    ipAddress: { type: String, default: '' },
+    userAgent: { type: String, default: '', maxlength: 500 },
   },
   { timestamps: true }
 );

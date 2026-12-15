@@ -10,7 +10,12 @@ async function readResponse(response) {
   return data;
 }
 
-export default function ElectionDeleteAction({ electionId, electionName, onDeleted }) {
+export default function ElectionDeleteAction({
+  electionId,
+  electionName,
+  isEnded = false,
+  onDeleted,
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState('');
@@ -88,7 +93,9 @@ export default function ElectionDeleteAction({ electionId, electionName, onDelet
             </h2>
             <p className="text-sm text-muted-foreground">
               A one-time code will be emailed to your signed-in account. It expires
-              after 30 minutes. Elections cannot be deleted after activation or voting activity.
+              after 30 minutes. This permanently deletes the election and all linked
+              ballots, reports, payments, audit records, and branch accounts.
+              {isEnded ? ' Only a Super Admin can delete an ended election.' : ''}
             </p>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             {codeSent ? (

@@ -29,7 +29,10 @@ export default async function ElectionsPage() {
         )}
       />
       {session.user.role === 'election_superadmin' ? (
-        <div className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 lg:px-10">
+        <div
+          id="election-organizer-kyc"
+          className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 lg:px-10"
+        >
           <OrganizerKycPanel endpoint="/api/election-organizer/kyc" scope="election" />
         </div>
       ) : null}

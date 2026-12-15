@@ -201,6 +201,7 @@ export default function AdminActivityLogsPage() {
                   <th className="px-5 py-3">Activity</th>
                   <th className="px-5 py-3">Target</th>
                   <th className="px-5 py-3">Details</th>
+                  <th className="px-5 py-3">IP address</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,11 +220,6 @@ export default function AdminActivityLogsPage() {
                       <p className="mt-1 text-xs text-muted-foreground">
                         {formatLabel(log.actorRole)}
                       </p>
-                      {log.ipAddress ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {log.ipAddress}
-                        </p>
-                      ) : null}
                     </td>
                     <td className="px-5 py-4">
                       <span className="inline-flex rounded-full border border-border px-2 py-1 text-xs font-medium text-foreground">
@@ -232,6 +228,11 @@ export default function AdminActivityLogsPage() {
                       <p className="mt-2 font-medium text-foreground">
                         {formatLabel(log.action)}
                       </p>
+                      {log.outcome ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {formatLabel(log.outcome)}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="px-5 py-4">
                       <p className="text-foreground">
@@ -245,6 +246,9 @@ export default function AdminActivityLogsPage() {
                     </td>
                     <td className="max-w-md px-5 py-4 text-muted-foreground">
                       {log.details || '-'}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-4 text-xs text-muted-foreground">
+                      {log.ipAddress || 'Unavailable'}
                     </td>
                   </tr>
                 ))}

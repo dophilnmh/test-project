@@ -12,11 +12,31 @@ import Loan from '../models/Loan';
 import axios from 'axios';
 import Contribution from '../models/Contribution';
 import LoanRepayment from '../models/LoanRepayment';
+import { auth } from '../auth';
+import { headers } from 'next/headers';
+import { writeActivity } from '@/lib/activityLog';
+
+async function recordServerAction(action, category, targetType) {
+  const [session, requestHeaders] = await Promise.all([auth(), headers()]);
+  await writeActivity({
+    req: { headers: requestHeaders },
+    user: session?.user,
+    action: 'server_action_requested',
+    category,
+    targetType,
+    targetLabel: action,
+    details: `Server action ${action} was invoked.`,
+    metadata: { serverAction: action },
+    outcome: 'attempted',
+  });
+}
+
 export const member = async (memberData) => {
   const { name, email, password, role } = memberData;
 
   try {
     await connect();
+    await recordServerAction('create_superadmin_member', 'users', 'User');
 
     // Check if member already exists by ID number or email in a single query
     const existingMember = await User.findOne({
@@ -59,6 +79,7 @@ export const member = async (memberData) => {
 };
 export const addMember = async (formData) => {
   await connect();
+  await recordServerAction('register_member', 'users', 'User');
 
   let passportPhotoUrl = ''; // ✅ MOVE HERE
 
@@ -208,6 +229,7 @@ const generateLoanRef = () => `KAH-LN-${Date.now()}`;
 export const addLoan = async (data) => {
   'use server';
   await connect();
+  await recordServerAction('create_loan', 'payments', 'Loan');
 
   try {
     // 🔹 Extract TOP-LEVEL fields
@@ -333,6 +355,7 @@ Due Date: ${new Date(dueDate).toDateString()}.`;
 
 export const addpayment = async (memberData) => {
   await connect();
+  await recordServerAction('record_contribution', 'payments', 'Contribution');
 
   const {
     memberId,
@@ -568,6 +591,7 @@ export const fetchUserswithloan = async () => {
 export const recordLoanPaymentss = async (data) => {
   'use server';
   await connect();
+  await recordServerAction('record_loan_payment', 'payments', 'LoanRepayment');
   try {
     const { loanId, amountPaid, paymentDate, recordedBy } = data;
     const loan = await Loan.findById(loanId);
@@ -603,6 +627,7 @@ export const recordLoanPaymentss = async (data) => {
 export const recordLoanPayment = async (data) => {
   'use server';
   await connect();
+  await recordServerAction('record_loan_payment', 'payments', 'LoanRepayment');
 
   try {
     const {

@@ -20,6 +20,12 @@ const activityLogSchema = new Schema(
     targetLabel: { type: String, default: '', trim: true },
     details: { type: String, default: '', trim: true },
     metadata: { type: Schema.Types.Mixed, default: {} },
+    outcome: {
+      type: String,
+      enum: ['attempted', 'succeeded', 'failed'],
+      default: 'succeeded',
+      index: true,
+    },
     ipAddress: { type: String, default: '' },
     userAgent: { type: String, default: '', maxlength: 500 },
   },

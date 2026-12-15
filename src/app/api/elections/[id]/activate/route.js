@@ -133,7 +133,7 @@ export async function POST(req, { params }) {
         {
           success: false,
           message:
-            'The assigned Election Organizer must submit KYC and receive Super Admin approval before activation.',
+            'Organizer KYC is not approved. On the Elections dashboard, open Election Organizer KYC and submit your legal name, country, ID or passport number, and identity document. Then ask a platform Super Admin to approve it under Admin > Users. Return here and retry activation after approval.',
         },
         { status: 409 }
       );

@@ -277,22 +277,30 @@ export async function POST(req) {
       text: `Hello ${user.firstName}, a ${role} account has been created for you on NimblyPolls. Email: ${user.email}.`,
     });
 
-    await writeActivity({
-      req,
-      user: session.user,
-      action: 'user_created',
-      category: 'users',
-      targetType: 'User',
-      targetId: String(user._id),
-      targetLabel: user.name || user.email,
-      details: `Created ${role} account for ${user.email}.`,
-      metadata: { role, status: user.status },
-    }).catch(() => {});
+    let auditLogWarning = '';
+    try {
+      await writeActivity({
+        req,
+        user: session.user,
+        action: 'user_created',
+        category: 'users',
+        targetType: 'User',
+        targetId: String(user._id),
+        targetLabel: user.name || user.email,
+        details: `Created ${role} account for ${user.email}.`,
+        metadata: { role, status: user.status },
+      });
+    } catch (auditError) {
+      console.error('Unable to write the user creation audit entry:', auditError);
+      auditLogWarning =
+        'The account was created, but its detailed audit entry could not be saved.';
+    }
 
     return NextResponse.json({
       success: true,
       message: 'User created successfully',
       mailSent: Boolean(mailResult?.ok),
+      auditLogWarning,
       user: {
         id: String(user._id),
         name: user.name,
@@ -464,26 +472,33 @@ export async function PATCH(req) {
       );
     }
 
-    await writeActivity({
-      req,
-      user: session.user,
-      action:
-        body?.status === undefined
-          ? 'user_updated'
-          : status === 'suspended'
-            ? 'user_suspended'
-            : 'user_activated',
-      category: 'users',
-      targetType: 'User',
-      targetId: String(user._id),
-      targetLabel: user.name || user.email,
-      details:
-        body?.status === undefined
-          ? 'Updated user profile.'
-          : `Changed account status to ${status}.`,
-      metadata:
-        body?.status === undefined ? { role: user.role } : { status },
-    }).catch(() => {});
+    let auditLogWarning = '';
+    try {
+      await writeActivity({
+        req,
+        user: session.user,
+        action:
+          body?.status === undefined
+            ? 'user_updated'
+            : status === 'suspended'
+              ? 'user_suspended'
+              : 'user_activated',
+        category: 'users',
+        targetType: 'User',
+        targetId: String(user._id),
+        targetLabel: user.name || user.email,
+        details:
+          body?.status === undefined
+            ? 'Updated user profile.'
+            : `Changed account status to ${status}.`,
+        metadata:
+          body?.status === undefined ? { role: user.role } : { status },
+      });
+    } catch (auditError) {
+      console.error('Unable to write the user update audit entry:', auditError);
+      auditLogWarning =
+        'The user was updated, but its detailed audit entry could not be saved.';
+    }
 
     return NextResponse.json({
       success: true,
@@ -491,6 +506,7 @@ export async function PATCH(req) {
         body?.status === undefined
           ? 'User updated successfully'
           : `User ${status === 'suspended' ? 'suspended' : 'restored'} successfully`,
+      auditLogWarning,
       user,
     });
   } catch (error) {

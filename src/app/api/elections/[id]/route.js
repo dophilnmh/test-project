@@ -5,10 +5,16 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import ElectionBoothAttempt from '@/app/models/ElectionBoothAttempt';
+import ElectionPayment from '@/app/models/ElectionPayment';
+import ElectionReport from '@/app/models/ElectionReport';
 import ElectionVote from '@/app/models/ElectionVote';
 import ElectionDeleteOtp from '@/app/models/ElectionDeleteOtp';
+import ElectionDispute from '@/app/models/ElectionDispute';
+import ElectionDisputeEvidence from '@/app/models/ElectionDisputeEvidence';
 import Organizer from '@/app/models/Organizer';
 import User from '@/app/models/User';
+import { isElectionEnded } from '@/lib/electionEndTime';
 import {
   candidateApplicationsForBranch,
   canManageElection,
@@ -227,33 +233,47 @@ export async function DELETE(req, { params }) {
         { status: 404 }
       );
     }
-    if (!canManageElection(session.user, election)) {
+    await syncElectionSchedule(election);
+    const ended = isElectionEnded(election);
+    const preActivation = [
+      'draft',
+      'pending_approval',
+      'approved',
+      'rejected',
+    ].includes(election.status);
+    if (
+      !canManageElection(session.user, election) ||
+      (ended && !isPlatformOwner(session.user))
+    ) {
       return NextResponse.json(
         { success: false, message: 'You cannot delete this election.' },
         { status: 403 }
       );
     }
-    const deletableStatuses = [
-      'draft',
-      'pending_approval',
-      'approved',
-      'rejected',
-    ];
-    if (!deletableStatuses.includes(election.status)) {
+    if (!preActivation && !ended) {
       return NextResponse.json(
-        { success: false, message: 'Only elections awaiting activation can be deleted.' },
+        { success: false, message: 'Only elections awaiting activation or elections that have ended can be deleted.' },
+        { status: 409 }
+      );
+    }
+    if (election.votingStatus !== 'closed') {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Voting must be closed before an election can be deleted.',
+        },
         { status: 409 }
       );
     }
     if (
-      election.votingStatus !== 'closed' ||
-      election.openedAt ||
-      (await ElectionVote.exists({ electionId: election._id }))
+      preActivation &&
+      (election.openedAt ||
+        (await ElectionVote.exists({ electionId: election._id })))
     ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'An election with voting activity cannot be deleted.',
+          message: 'An election with voting activity cannot be deleted before it has ended.',
         },
         { status: 409 }
       );
@@ -296,52 +316,96 @@ export async function DELETE(req, { params }) {
       );
     }
 
-    const claimedOtp = await ElectionDeleteOtp.findOneAndUpdate(
-      {
-        _id: otpRecord._id,
-        usedAt: null,
-        expiresAt: { $gt: new Date() },
-        attempts: { $lt: 5 },
-      },
-      { $set: { usedAt: new Date() } },
-      { new: true }
-    );
-    if (!claimedOtp) {
+    const deletionFilter = ended
+      ? {
+          _id: election._id,
+          status: { $in: ['activated', 'completed'] },
+          votingStatus: 'closed',
+          $or: [
+            { lifecycleStatus: 'completed' },
+            { electionEndAt: { $lte: new Date() } },
+          ],
+        }
+      : {
+          _id: election._id,
+          status: { $in: ['draft', 'pending_approval', 'approved', 'rejected'] },
+          votingStatus: 'closed',
+          openedAt: null,
+        };
+    const dbSession = await mongoose.startSession();
+    let otpClaimFailed = false;
+    try {
+      await dbSession.withTransaction(async () => {
+        const claimedOtp = await ElectionDeleteOtp.findOneAndUpdate(
+          {
+            _id: otpRecord._id,
+            usedAt: null,
+            expiresAt: { $gt: new Date() },
+            attempts: { $lt: 5 },
+          },
+          { $set: { usedAt: new Date() } },
+          { new: true, session: dbSession }
+        );
+        if (!claimedOtp) {
+          otpClaimFailed = true;
+          return;
+        }
+
+        const deletedElection = await Election.findOneAndDelete(
+          deletionFilter,
+          { session: dbSession }
+        );
+        if (!deletedElection) {
+          const error = new Error('Election setup changed; refresh and try again.');
+          error.code = 'ELECTION_DELETE_CONFLICT';
+          throw error;
+        }
+
+        await ElectionVote.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionAuditLog.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionBoothAttempt.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionPayment.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionReport.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionDeleteOtp.deleteMany({ electionId: election._id }).session(dbSession);
+        await ElectionDisputeEvidence.deleteMany({
+          electionId: election._id,
+        }).session(dbSession);
+        await ElectionDispute.deleteMany({ electionId: election._id }).session(dbSession);
+        await User.deleteMany({
+          electionId: election._id,
+          role: { $in: ['branch_admin', 'branch_observer'] },
+        }).session(dbSession);
+        await User.updateMany(
+          { electionSuperAdminFor: election._id },
+          { $pull: { electionSuperAdminFor: election._id } }
+        ).session(dbSession);
+        await Organizer.updateMany(
+          { electionSuperAdminFor: election._id },
+          { $pull: { electionSuperAdminFor: election._id } }
+        ).session(dbSession);
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+
+    if (otpClaimFailed) {
       return NextResponse.json(
         { success: false, message: 'This OTP has expired or has already been used.' },
         { status: 400 }
       );
     }
 
-    const deletedElection = await Election.findOneAndDelete({
-      _id: election._id,
-      status: { $in: deletableStatuses },
-      votingStatus: 'closed',
-      openedAt: null,
+    return NextResponse.json({
+      success: true,
+      message: 'Election and all linked data deleted after OTP verification.',
     });
-    if (!deletedElection) {
+  } catch (error) {
+    if (error.code === 'ELECTION_DELETE_CONFLICT') {
       return NextResponse.json(
-        { success: false, message: 'Election setup changed; refresh and try again.' },
+        { success: false, message: error.message },
         { status: 409 }
       );
     }
-
-    await Promise.all([
-      User.updateOne(
-        { _id: election.electionSuperAdminId },
-        { $pull: { electionSuperAdminFor: election._id } }
-      ),
-      Organizer.updateOne(
-        { _id: election.electionSuperAdminId },
-        { $pull: { electionSuperAdminFor: election._id } }
-      ),
-    ]);
-
-    return NextResponse.json({
-      success: true,
-      message: 'Election setup deleted after OTP verification.',
-    });
-  } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to delete election setup' },
       { status: 500 }

@@ -7,11 +7,44 @@ import User from './models/User';
 import Organizer from './models/Organizer';
 import Election from './models/Election';
 import ElectionAuditLog from './models/ElectionAuditLog';
+import { getRequestMetadata, writeActivity } from '@/lib/activityLog';
 import { getLoginLocation } from '@/lib/loginLocation';
 
 const SESSION_MAX_AGE = 30 * 60;
 
-async function auditElectionAuthentication(account, action, identifier, reason) {
+async function auditElectionAuthentication(
+  account,
+  action,
+  identifier,
+  reason,
+  request
+) {
+  const email = String(account.email || '').trim().toLowerCase();
+  const details = reason
+    ? `Authentication ${action === 'account_login' ? 'succeeded' : 'failed'}: ${reason}.`
+    : 'Account authenticated successfully.';
+  await writeActivity({
+    req: request,
+    user: {
+      id: account._id,
+      email,
+      name: account.name || account.organizationName || '',
+      role: account.role || (account.organizationName ? 'organizer' : ''),
+    },
+    action,
+    category: 'auth',
+    targetType: 'Account',
+    targetId: String(account._id || ''),
+    targetLabel: email || String(identifier || ''),
+    details,
+    metadata: {
+      username: String(account.username || identifier || ''),
+      branch: String(account.branchName || ''),
+      ...(reason ? { reason } : {}),
+    },
+    outcome: action === 'account_login' ? 'succeeded' : 'failed',
+  });
+
   const electionIds = new Set(
     (account.electionSuperAdminFor || []).map((electionId) =>
       electionId.toString()
@@ -19,7 +52,6 @@ async function auditElectionAuthentication(account, action, identifier, reason) 
   );
   if (account.electionId) electionIds.add(account.electionId.toString());
 
-  const email = String(account.email || '').trim().toLowerCase();
   if (email) {
     const assigned = await Election.find({
       electionSuperAdminEmail: email,
@@ -32,25 +64,26 @@ async function auditElectionAuthentication(account, action, identifier, reason) 
     const elections = await Election.find({}).select('_id').lean();
     for (const election of elections) electionIds.add(String(election._id));
   }
-  if (!electionIds.size) return;
-
-  await ElectionAuditLog.insertMany(
-    [...electionIds].map((electionId) => ({
-      electionId,
-      actorId: String(account._id || ''),
-      actorEmail: email,
-      actorRole: String(account.role || ''),
-      action,
-      details: reason
-        ? `Authentication ${action === 'account_login' ? 'succeeded' : 'failed'}: ${reason}.`
-        : 'Election account authenticated successfully.',
-      metadata: {
-        username: String(account.username || identifier || ''),
-        branch: String(account.branchName || ''),
-        ...(reason ? { reason } : {}),
-      },
-    }))
-  );
+  if (electionIds.size) {
+    await ElectionAuditLog.insertMany(
+      [...electionIds].map((electionId) => ({
+        electionId,
+        actorId: String(account._id || ''),
+        actorEmail: email,
+        actorRole:
+          String(account.role || '') ||
+          (account.organizationName ? 'organizer' : ''),
+        action,
+        details,
+        metadata: {
+          username: String(account.username || identifier || ''),
+          branch: String(account.branchName || ''),
+          ...(reason ? { reason } : {}),
+        },
+        ...getRequestMetadata(request),
+      }))
+    );
+  }
 }
 
 export const { auth, handlers } = NextAuth({
@@ -109,7 +142,8 @@ export const { auth, handlers } = NextAuth({
               user,
               'account_login_failed',
               identifier,
-              'account_locked'
+              'account_locked',
+              request
             );
             return null;
           }
@@ -138,7 +172,8 @@ export const { auth, handlers } = NextAuth({
               user,
               'account_login_failed',
               identifier,
-              'invalid_password'
+              'invalid_password',
+              request
             );
             return null;
           }
@@ -148,7 +183,8 @@ export const { auth, handlers } = NextAuth({
               user,
               'account_login_failed',
               identifier,
-              'account_suspended'
+              'account_suspended',
+              request
             );
             return null;
           }
@@ -169,7 +205,8 @@ export const { auth, handlers } = NextAuth({
             user,
             'account_login',
             identifier,
-            ''
+            '',
+            request
           );
           return {
             id: user._id.toString(),
@@ -192,13 +229,27 @@ export const { auth, handlers } = NextAuth({
             $eq: [{ $toLower: '$email' }, normalizedEmail],
           },
         });
-        if (!organizer) return null;
+        if (!organizer) {
+          await writeActivity({
+            req: request,
+            user: { email: normalizedEmail, role: 'unknown' },
+            action: 'account_login_failed',
+            category: 'auth',
+            targetType: 'Account',
+            targetLabel: normalizedEmail,
+            details: 'Authentication failed: account_not_found.',
+            metadata: { reason: 'account_not_found' },
+            outcome: 'failed',
+          });
+          return null;
+        }
         if (String(organizer.status || '').toLowerCase() === 'suspended') {
           await auditElectionAuthentication(
             organizer,
             'account_login_failed',
             identifier,
-            'account_suspended'
+            'account_suspended',
+            request
           );
           return null;
         }
@@ -213,7 +264,8 @@ export const { auth, handlers } = NextAuth({
             organizer,
             'account_login_failed',
             identifier,
-            'invalid_password'
+            'invalid_password',
+            request
           );
           return null;
         }
@@ -222,7 +274,8 @@ export const { auth, handlers } = NextAuth({
           organizer,
           'account_login',
           identifier,
-          ''
+          '',
+          request
         );
         await Organizer.updateOne(
           { _id: organizer._id },

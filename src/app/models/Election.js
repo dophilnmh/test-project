@@ -38,6 +38,31 @@ const candidateApplicationSchema = new Schema(
   { timestamps: true }
 );
 
+const endTimeAdjustmentRequestSchema = new Schema(
+  {
+    requestedEndAt: { type: Date, required: true },
+    reason: {
+      type: String,
+      enum: ['system_downtime', 'other'],
+      required: true,
+    },
+    details: { type: String, required: true, trim: true, maxlength: 1000 },
+    requestedById: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    requestedByEmail: { type: String, required: true, trim: true, lowercase: true },
+    requestedAt: { type: Date, default: Date.now },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    reviewedByEmail: { type: String, default: '' },
+    reviewedAt: { type: Date, default: null },
+    reviewNote: { type: String, default: '', trim: true, maxlength: 1000 },
+  },
+  { timestamps: true }
+);
+
 const voterSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -122,6 +147,10 @@ const electionSchema = new Schema(
     voterRegisterReviewNote: { type: String, default: '' },
     posts: { type: [postSchema], default: [] },
     candidateApplications: { type: [candidateApplicationSchema], default: [] },
+    endTimeAdjustmentRequests: {
+      type: [endTimeAdjustmentRequestSchema],
+      default: [],
+    },
     voters: { type: [voterSchema], default: [] },
     status: {
       type: String,
