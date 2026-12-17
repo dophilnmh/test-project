@@ -5,9 +5,7 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
-import ElectionOrganizerKyc from '@/app/models/ElectionOrganizerKyc';
 import Organizer from '@/app/models/Organizer';
-import OrganizerKyc from '@/app/models/OrganizerKyc';
 import User from '@/app/models/User';
 import { getSMSBalance, hasSMSCredits } from '@/lib/smsBalance';
 import {
@@ -91,7 +89,9 @@ export async function POST(req, { params }) {
       );
     }
     let assignedOrganizerUser = assignedElection.electionSuperAdminId
-      ? { _id: assignedElection.electionSuperAdminId }
+      ? await User.findById(assignedElection.electionSuperAdminId)
+          .select('_id role electionOrganizerVerificationStatus')
+          .lean()
       : await User.findOne({
           role: 'election_superadmin',
           $expr: {
@@ -101,39 +101,40 @@ export async function POST(req, { params }) {
             ],
           },
         })
-          .select('_id')
+          .select('_id role electionOrganizerVerificationStatus')
           .lean();
-    let organizerKycApproved = assignedOrganizerUser
-      ? Boolean(
-          await ElectionOrganizerKyc.exists({
-            userId: assignedOrganizerUser._id,
-            status: 'approved',
-          })
-        )
-      : false;
-    if (!assignedOrganizerUser) {
-      const eventOrganizer = await Organizer.findOne({
-        $expr: {
-          $eq: [
-            { $toLower: '$email' },
-            normalizeEmail(assignedElection.electionSuperAdminEmail),
-          ],
-        },
-      }).select('_id');
-      organizerKycApproved = Boolean(
-        eventOrganizer &&
-          (await OrganizerKyc.exists({
-            organizerId: eventOrganizer._id,
-            status: 'approved',
-          }))
-      );
+    if (assignedOrganizerUser?.role !== 'election_superadmin') {
+      assignedOrganizerUser = null;
     }
-    if (!organizerKycApproved) {
+    let organizerVerificationStatus =
+      assignedOrganizerUser?.electionOrganizerVerificationStatus;
+    if (!assignedOrganizerUser) {
+      let assignedEventOrganizer = assignedElection.electionSuperAdminId
+        ? await Organizer.findById(assignedElection.electionSuperAdminId)
+            .select('_id electionOrganizerVerificationStatus')
+            .lean()
+        : null;
+      if (!assignedEventOrganizer) {
+        assignedEventOrganizer = await Organizer.findOne({
+          $expr: {
+            $eq: [
+              { $toLower: '$email' },
+              normalizeEmail(assignedElection.electionSuperAdminEmail),
+            ],
+          },
+        })
+          .select('_id electionOrganizerVerificationStatus')
+          .lean();
+      }
+      organizerVerificationStatus =
+        assignedEventOrganizer?.electionOrganizerVerificationStatus;
+    }
+    if (organizerVerificationStatus !== 'verified') {
       return NextResponse.json(
         {
           success: false,
           message:
-            'Organizer KYC is not approved. On the Elections dashboard, open Election Organizer KYC and submit your legal name, country, ID or passport number, and identity document. Then ask a platform Super Admin to approve it under Admin > Users. Return here and retry activation after approval.',
+            'Election organiser verification is pending. Ask a platform Super Admin to review the account under Admin > Users before activating this election.',
         },
         { status: 409 }
       );

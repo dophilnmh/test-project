@@ -62,6 +62,14 @@ export const Footer = () => {
               </li>
               <li>
                 <Link
+                  href="/nimblykit"
+                  className="text-muted-foreground hover:text-primary"
+                >
+                  NimblyKit
+                </Link>
+              </li>
+              <li>
+                <Link
                   href="/terms"
                   className="text-muted-foreground hover:text-primary"
                 >

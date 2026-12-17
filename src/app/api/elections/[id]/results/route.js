@@ -36,12 +36,13 @@ export async function GET(_, { params }) {
         { status: 403 }
       );
     }
+    const branchObserver = session?.user?.role === 'branch_observer';
     if (
       election.status !== 'activated' ||
-      election.votingStatus !== 'closed'
+      (election.votingStatus !== 'closed' && !branchObserver)
     ) {
       return NextResponse.json(
-        { success: false, message: 'Public results unlock after the election closes.' },
+        { success: false, message: 'Results unlock after the election closes.' },
         { status: 423 }
       );
     }
@@ -73,10 +74,11 @@ export async function GET(_, { params }) {
         },
       },
     ]);
-    const branchName =
-      session?.user?.role === 'branch_admin'
-        ? session.user.branchName
-        : null;
+    const branchName = ['branch_admin', 'branch_observer'].includes(
+      session?.user?.role
+    )
+      ? String(session.user.branchName || '').trim()
+      : null;
     const results = calculateElectionResults(
       election,
       groupedVotes,

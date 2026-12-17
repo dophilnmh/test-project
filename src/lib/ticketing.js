@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
+import { addPdfBranding } from './pdfBranding';
 
 function digitsOnly(value) {
   return String(value || '').replace(/\D+/g, '');
@@ -34,21 +35,20 @@ export async function buildTicketPdfBuffer({
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  const margin = 48;
-  let y = 72;
+  const margin = 42;
+  let y = 100;
 
-  doc.setFillColor(17, 24, 39);
-  doc.rect(0, 0, pageWidth, 120, 'F');
-  doc.setTextColor(255, 255, 255);
+  doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(22);
-  doc.text('NimblyPolls Ticket', margin, 62);
+  doc.text('Event Ticket', margin, y);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(11);
-  doc.text(`Issued: ${issuedAt.toISOString()}`, margin, 86);
+  y += 22;
+  doc.text(`Issued: ${issuedAt.toISOString()}`, margin, y);
 
-  y = 160;
+  y += 42;
   doc.setTextColor(17, 24, 39);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
@@ -121,6 +121,7 @@ export async function buildTicketPdfBuffer({
 
   doc.setFontSize(10);
   doc.text('Scan for gate check-in', pageWidth - margin - qrSize, 292);
+  addPdfBranding(doc, 'Event Ticket');
 
   const arrayBuffer = doc.output('arraybuffer');
   return Buffer.from(arrayBuffer);

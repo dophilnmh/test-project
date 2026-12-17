@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
+import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
+import BranchObserverDashboard from '@/components/organizer/BranchObserverDashboard';
 import ElectionCard from '@/app/elections/election-card';
 import ElectionResultsPanel from './results-panel';
 import {
@@ -139,6 +141,12 @@ export default function ElectionWorkspace({
   const editId = searchParams.get('edit') || '';
   const showSetup = view !== 'list' && isPlatformOwner;
   const showElections = view !== 'setup';
+  const canRequestElectionTimeExtension = [
+    'election_superadmin',
+    'organizer',
+  ].includes(currentRole);
+  const hasDashboardTabs =
+    isPlatformOwner || canRequestElectionTimeExtension;
   const duplicatePosts = findDuplicatePostNames(
     postNamesFromText(form.postsText)
   );
@@ -337,6 +345,35 @@ export default function ElectionWorkspace({
       );
     return matchesStatus && matchesSearch;
   });
+
+  if (currentRole === 'branch_observer') {
+    return (
+      <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
+        <div className="mx-auto max-w-3xl">
+          {error ? (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading branch progress...</p>
+          ) : visibleElections.length ? (
+            visibleElections.map((election) => (
+              <BranchObserverDashboard
+                key={election._id}
+                electionId={election._id}
+                branchName={branchName}
+              />
+            ))
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No election is assigned to this branch observer account.
+            </p>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>
@@ -620,10 +657,14 @@ export default function ElectionWorkspace({
 
             {showElections ? (
               <div className="space-y-5">
-                {isPlatformOwner ? (
+                {hasDashboardTabs ? (
                   <div
                     role="tablist"
-                    aria-label="Election management views"
+                    aria-label={
+                      isPlatformOwner
+                        ? 'Election management views'
+                        : 'Election organizer workspace views'
+                    }
                     className="flex flex-wrap gap-2 rounded-2xl border border-border bg-muted/40 p-2"
                   >
                     <button
@@ -639,26 +680,45 @@ export default function ElectionWorkspace({
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
-                      All elections
+                      {isPlatformOwner ? 'All elections' : 'Your elections'}
                       <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
                         {elections.length}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      id="election-results-tab"
-                      aria-selected={activeTab === 'results'}
-                      aria-controls="election-results-panel"
-                      onClick={() => setActiveTab('results')}
-                      className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-                        activeTab === 'results'
-                          ? 'bg-card text-foreground shadow-sm'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      Results visualization
-                    </button>
+                    {isPlatformOwner ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        id="election-results-tab"
+                        aria-selected={activeTab === 'results'}
+                        aria-controls="election-results-panel"
+                        onClick={() => setActiveTab('results')}
+                        className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                          activeTab === 'results'
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Results visualization
+                      </button>
+                    ) : null}
+                    {canRequestElectionTimeExtension ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        id="election-time-extension-tab"
+                        aria-selected={activeTab === 'timeExtensions'}
+                        aria-controls="election-time-extension-panel"
+                        onClick={() => setActiveTab('timeExtensions')}
+                        className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                          activeTab === 'timeExtensions'
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Request Election Time Extension
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -671,14 +731,68 @@ export default function ElectionWorkspace({
                   >
                     <ElectionResultsPanel elections={elections} />
                   </div>
+                ) : canRequestElectionTimeExtension &&
+                  activeTab === 'timeExtensions' ? (
+                  <section
+                    id="election-time-extension-panel"
+                    role="tabpanel"
+                    aria-labelledby="election-time-extension-tab"
+                    tabIndex={0}
+                    className="space-y-4"
+                  >
+                    <div>
+                      <h2 className="text-xl font-semibold">
+                        Request Election Time Extension
+                      </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Request additional minutes or hours with a reason. The
+                        Super Admin alone approves or declines requests and
+                        changes an eligible election schedule.
+                      </p>
+                      <ol className="mt-2 list-inside list-decimal space-y-1 text-sm text-muted-foreground">
+                        <li>Your submission is tracked as Pending until reviewed.</li>
+                        <li>
+                          The Super Admin checks eligibility and sets the final
+                          end date and time, or declines with a note.
+                        </li>
+                        <li>
+                          You receive the decision by email; request history
+                          records the status and any approved schedule.
+                        </li>
+                      </ol>
+                    </div>
+                    {elections.filter(
+                      (election) =>
+                        election.status === 'activated' ||
+                        election.endTimeAdjustmentRequests?.length
+                    ).length ? (
+                      elections
+                        .filter(
+                          (election) =>
+                            election.status === 'activated' ||
+                            election.endTimeAdjustmentRequests?.length
+                        )
+                        .map((election) => (
+                          <ElectionEndTimeAdjustment
+                            key={election._id}
+                            election={election}
+                            onRequested={loadElections}
+                          />
+                        ))
+                    ) : (
+                      <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                        No elections are available for time-extension requests.
+                      </p>
+                    )}
+                  </section>
                 ) : (
                   <section
-                    id={isPlatformOwner ? 'election-queue-panel' : undefined}
-                    role={isPlatformOwner ? 'tabpanel' : undefined}
+                    id={hasDashboardTabs ? 'election-queue-panel' : undefined}
+                    role={hasDashboardTabs ? 'tabpanel' : undefined}
                     aria-labelledby={
-                      isPlatformOwner ? 'election-queue-tab' : undefined
+                      hasDashboardTabs ? 'election-queue-tab' : undefined
                     }
-                    tabIndex={isPlatformOwner ? 0 : undefined}
+                    tabIndex={hasDashboardTabs ? 0 : undefined}
                     className="space-y-4"
                   >
               <div className="flex items-end justify-between gap-3">
@@ -748,18 +862,26 @@ export default function ElectionWorkspace({
                 </div>
               ) : (
                 visibleElections.map((election) => (
-                  <ElectionCard
-                    key={election._id}
-                    election={election}
-                    currentUser={currentUser}
-                    isPlatformOwner={isPlatformOwner}
-                    issuedCode={issuedCodes[election._id]}
-                    onApprove={approveElection}
-                    onReject={rejectElection}
-                    onSubmit={submitElection}
-                    onRefresh={loadElections}
-                    onEdit={editElection}
-                  />
+                  currentRole === 'branch_observer' ? (
+                    <BranchObserverDashboard
+                      key={election._id}
+                      electionId={election._id}
+                      branchName={branchName}
+                    />
+                  ) : (
+                    <ElectionCard
+                      key={election._id}
+                      election={election}
+                      currentUser={currentUser}
+                      isPlatformOwner={isPlatformOwner}
+                      issuedCode={issuedCodes[election._id]}
+                      onApprove={approveElection}
+                      onReject={rejectElection}
+                      onSubmit={submitElection}
+                      onRefresh={loadElections}
+                      onEdit={editElection}
+                    />
+                  )
                 ))
               )}
                   </section>

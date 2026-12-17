@@ -5,7 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
-import { isElectionEnded } from '@/lib/electionEndTime';
+import {
+  canApplyElectionEndTimeAdjustment,
+  isElectionEnded,
+} from '@/lib/electionEndTime';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -27,6 +30,14 @@ function money(amount, currency = 'KES') {
   }).format(Number(amount || 0));
 }
 
+function toLocalDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+
 async function readJson(response) {
   const data = await response.json();
   if (!response.ok || !data?.success) {
@@ -43,6 +54,7 @@ export default function ElectionAdminPage() {
   const [form, setForm] = useState(EMPTY_PACKAGE);
   const [editingId, setEditingId] = useState('');
   const [busy, setBusy] = useState('');
+  const [reviewEndAt, setReviewEndAt] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -173,18 +185,30 @@ export default function ElectionAdminPage() {
     }
   }
 
-  async function reviewEndTimeAdjustment(election, adjustment, action) {
+  async function reviewEndTimeAdjustment(
+    election,
+    adjustment,
+    action,
+    adjustedEndAt
+  ) {
     let reviewNote = '';
     if (action === 'reject') {
       reviewNote =
         window.prompt('Enter the reason for rejecting this end-time adjustment:') || '';
       if (!reviewNote.trim()) return;
-    } else if (
-      !window.confirm(
-        `Approve the request to extend "${election.electionName}" until ${new Date(adjustment.requestedEndAt).toLocaleString()}?`
-      )
-    ) {
-      return;
+    } else {
+      const newEndAt = new Date(adjustedEndAt);
+      if (Number.isNaN(newEndAt.getTime())) {
+        setError('Choose a valid new election end date and time.');
+        return;
+      }
+      if (
+        !window.confirm(
+          `Approve "${election.electionName}" with a new end date and time of ${newEndAt.toLocaleString()}?`
+        )
+      ) {
+        return;
+      }
     }
 
     async function reviewDispute(dispute, status) {
@@ -240,6 +264,9 @@ export default function ElectionAdminPage() {
             requestId: adjustment._id,
             action,
             reviewNote,
+            ...(action === 'approve'
+              ? { adjustedEndAt: new Date(adjustedEndAt).toISOString() }
+              : {}),
           }),
         })
       );
@@ -255,10 +282,16 @@ export default function ElectionAdminPage() {
   const pending = elections.filter(
     (election) => election.status === 'pending_approval'
   );
-  const pendingEndTimeAdjustments = elections.flatMap((election) =>
+  const endTimeAdjustments = elections.flatMap((election) =>
     (election.endTimeAdjustmentRequests || [])
-      .filter((adjustment) => adjustment.status === 'pending')
       .map((adjustment) => ({ election, adjustment }))
+  ).sort(
+    (left, right) =>
+      new Date(right.adjustment.requestedAt || right.adjustment.createdAt) -
+      new Date(left.adjustment.requestedAt || left.adjustment.createdAt)
+  );
+  const pendingEndTimeAdjustments = endTimeAdjustments.filter(
+    ({ adjustment }) => adjustment.status === 'pending'
   );
   const openDisputes = disputes.filter((dispute) =>
     ['open', 'under_review'].includes(dispute.status)
@@ -442,11 +475,24 @@ export default function ElectionAdminPage() {
 
           <section className="space-y-3">
             <h2 className="text-xl font-semibold">
-              End-time adjustment requests ({pendingEndTimeAdjustments.length})
+              Election time extension requests ({pendingEndTimeAdjustments.length} pending)
             </h2>
-            {pendingEndTimeAdjustments.length ? pendingEndTimeAdjustments.map(
+            {endTimeAdjustments.length ? endTimeAdjustments.map(
               ({ election, adjustment }) => {
                 const requestBusyId = `${election._id}:${adjustment._id}`;
+                const requestedAt =
+                  adjustment.requestedAt || adjustment.createdAt;
+                const selectedEndAt =
+                  reviewEndAt[adjustment._id] ??
+                  toLocalDateTime(adjustment.requestedEndAt);
+                const proposedEndAt = new Date(selectedEndAt);
+                const eligibleForApproval =
+                  adjustment.status === 'pending' &&
+                  !Number.isNaN(proposedEndAt.getTime()) &&
+                  canApplyElectionEndTimeAdjustment(
+                    election,
+                    proposedEndAt
+                  );
                 return (
                   <article
                     key={requestBusyId}
@@ -456,47 +502,100 @@ export default function ElectionAdminPage() {
                       <div className="min-w-0">
                         <h3 className="font-semibold">{election.electionName}</h3>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Requested by {adjustment.requestedByEmail} ·{' '}
-                          {adjustment.reason === 'system_downtime'
-                            ? 'Recover system downtime'
-                            : 'Other valid reason'}
+                          Status: {adjustment.status === 'rejected' ? 'Declined' : adjustment.status}
+                          {' · '}Submitted {requestedAt ? new Date(requestedAt).toLocaleString() : 'date unavailable'}
+                        </p>
+                        <p className="mt-1 text-sm">
+                          Organizer: {adjustment.requestedByName || election.organizerName || 'Election organizer'}
+                          {' · '}{adjustment.requestedByEmail}
+                          {election.organizerPhone ? ` · ${election.organizerPhone}` : ''}
+                        </p>
+                        <p className="mt-1 text-sm">
+                          Additional time requested:{' '}
+                          {adjustment.requestedDuration
+                            ? `${adjustment.requestedDuration} ${adjustment.durationUnit || 'minutes'}`
+                            : 'See proposed end time'}
+                          {' · '}Reason: {adjustment.reason === 'system_downtime'
+                            ? 'System downtime'
+                            : 'Other'}
                         </p>
                         <p className="mt-2 text-sm">{adjustment.details}</p>
                         <p className="mt-1 text-sm">
-                          Current end: {new Date(election.electionEndAt).toLocaleString()}
-                          {' · '}Proposed end:{' '}
-                          {new Date(adjustment.requestedEndAt).toLocaleString()}
+                          Original end: {new Date(
+                            adjustment.originalEndAt || election.electionEndAt
+                          ).toLocaleString()}
+                          {' · '}Requested end: {new Date(adjustment.requestedEndAt).toLocaleString()}
+                          {adjustment.approvedEndAt
+                            ? ` · Approved end: ${new Date(adjustment.approvedEndAt).toLocaleString()}`
+                            : ''}
                         </p>
+                        {adjustment.reviewedAt ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Reviewed {new Date(adjustment.reviewedAt).toLocaleString()}
+                            {adjustment.reviewedByEmail ? ` by ${adjustment.reviewedByEmail}` : ''}
+                            {adjustment.reviewNote ? ` · ${adjustment.reviewNote}` : ''}
+                          </p>
+                        ) : null}
+                        {adjustment.status === 'pending' ? (
+                          <label className="mt-3 block max-w-sm text-sm">
+                            Final end date and time if approved
+                            <input
+                              type="datetime-local"
+                              required
+                              min={toLocalDateTime(new Date())}
+                              value={selectedEndAt}
+                              onChange={(event) =>
+                                setReviewEndAt((current) => ({
+                                  ...current,
+                                  [adjustment._id]: event.target.value,
+                                }))
+                              }
+                              className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
+                            />
+                          </label>
+                        ) : null}
+                        {adjustment.notificationError ? (
+                          <p className="mt-2 text-xs text-destructive">
+                            Organizer notification was not delivered: {adjustment.notificationError}
+                          </p>
+                        ) : null}
                       </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={busy === requestBusyId}
-                          onClick={() =>
-                            reviewEndTimeAdjustment(election, adjustment, 'approve')
-                          }
-                          className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy === requestBusyId}
-                          onClick={() =>
-                            reviewEndTimeAdjustment(election, adjustment, 'reject')
-                          }
-                          className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60"
-                        >
-                          Reject
-                        </button>
-                      </div>
+                      {adjustment.status === 'pending' ? (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy === requestBusyId || !eligibleForApproval}
+                            onClick={() =>
+                              reviewEndTimeAdjustment(
+                                election,
+                                adjustment,
+                                'approve',
+                                selectedEndAt
+                              )
+                            }
+                            className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy === requestBusyId}
+                            onClick={() =>
+                              reviewEndTimeAdjustment(election, adjustment, 'reject')
+                            }
+                            className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   </article>
                 );
               }
             ) : (
               <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-                No pending end-time adjustment requests.
+                No election time extension requests have been submitted.
               </p>
             )}
           </section>

@@ -143,6 +143,10 @@ export async function GET(req) {
         county: organizer.county || '',
         subCounty: organizer.subCounty || '',
         status: organizer.status || 'active',
+        electionOrganizerVerificationStatus:
+          organizer.electionOrganizerVerificationStatus || 'pending',
+        electionOrganizerVerificationNote:
+          organizer.electionOrganizerVerificationNote || '',
         kycStatus: kyc?.status || 'not_submitted',
         kycSubmittedAt: kyc?.submittedAt || null,
         createdAt: organizer.createdAt,

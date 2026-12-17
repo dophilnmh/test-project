@@ -50,11 +50,13 @@ export async function GET(_, { params }) {
 
     const branchObserver = session.user.role === 'branch_observer';
     const branchAdmin = session.user.role === 'branch_admin';
+    const branchScoped = branchAdmin || branchObserver;
+    const branchName = String(session.user.branchName || '').trim();
     const allVoters = election.voters;
     const scopedVoters =
-      branchAdmin || branchObserver
+      branchScoped
         ? allVoters.filter(
-            (voter) => voter.branch === session.user.branchName
+            (voter) => voter.branch === branchName
           )
         : allVoters;
     const summarize = (voters) => {
@@ -70,13 +72,17 @@ export async function GET(_, { params }) {
     };
 
     const branchMap = new Map();
-    const branchNames = branchAdmin
-      ? [session.user.branchName]
-      : [...election.branches];
+    const branchNames = branchScoped
+      ? branchName
+        ? [branchName]
+        : []
+      : Array.isArray(election.branches)
+        ? election.branches
+        : [];
     for (const branch of branchNames) {
       branchMap.set(branch, { branch, total: 0, voted: 0 });
     }
-    const branchVoters = branchAdmin ? scopedVoters : allVoters;
+    const branchVoters = branchScoped ? scopedVoters : allVoters;
     for (const voter of branchVoters) {
       const branch = voter.branch || 'Unassigned';
       const record = branchMap.get(branch) || { branch, total: 0, voted: 0 };
@@ -97,10 +103,6 @@ export async function GET(_, { params }) {
           : 0,
       })),
     };
-
-    if (branchObserver) {
-      response.overall = summarize(allVoters);
-    }
 
     if (
       isPlatformOwner(session.user) ||

@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
-import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import ElectionVoterRegisterReview from '@/components/admin/ElectionVoterRegisterReview';
 import {
@@ -75,6 +74,7 @@ export default function ElectionCard({
   const [reportVersions, setReportVersions] = useState([]);
   const [ballots, setBallots] = useState([]);
   const [auditEntries, setAuditEntries] = useState([]);
+  const [auditIntegrity, setAuditIntegrity] = useState(null);
   const [auditVisible, setAuditVisible] = useState(false);
   const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [postsText, setPostsText] = useState('');
@@ -185,6 +185,7 @@ export default function ElectionCard({
       })
     );
     setAuditEntries(data.entries || []);
+    setAuditIntegrity(data.integrity || null);
   }
 
   async function toggleAuditLog() {
@@ -197,37 +198,6 @@ export default function ElectionCard({
       setAuditVisible(true);
     } catch (loadError) {
       showError(loadError.message || 'Unable to load audit log.');
-    }
-  }
-
-  async function editAuditEntry(entry) {
-    const details = window.prompt('Edit audit entry details', entry.details);
-    if (details === null) return;
-    try {
-      await getData(
-        await fetch(`/api/elections/${election._id}/audit/${entry._id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ details, metadata: entry.metadata }),
-        })
-      );
-      await loadAuditEntries();
-    } catch (editError) {
-      showError(editError.message || 'Unable to edit audit entry.');
-    }
-  }
-
-  async function deleteAuditEntry(entry) {
-    if (!window.confirm(`Delete audit entry "${entry.action}"?`)) return;
-    try {
-      await getData(
-        await fetch(`/api/elections/${election._id}/audit/${entry._id}`, {
-          method: 'DELETE',
-        })
-      );
-      await loadAuditEntries();
-    } catch (deleteError) {
-      showError(deleteError.message || 'Unable to delete audit entry.');
     }
   }
 
@@ -693,14 +663,6 @@ export default function ElectionCard({
           electionName={election.electionName}
           isEnded={isElectionEnded(election)}
           onDeleted={onRefresh}
-        />
-      ) : null}
-      {electionSuperAdmin &&
-      active &&
-      election.votingStatus === 'open' ? (
-        <ElectionEndTimeAdjustment
-          election={election}
-          onRequested={onRefresh}
         />
       ) : null}
       {electionSuperAdmin ? (
@@ -1409,7 +1371,16 @@ export default function ElectionCard({
 
       {auditVisible && canViewAudit ? (
         <section className="space-y-3 rounded-xl border border-border bg-background p-4">
-          <h4 className="font-semibold">Election audit log</h4>
+          <div>
+            <h4 className="font-semibold">Election audit log</h4>
+            {auditIntegrity ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Chain integrity: {auditIntegrity.status} ·{' '}
+                {auditIntegrity.chainedEntries} chained entries ·{' '}
+                {auditIntegrity.legacyEntries} legacy entries
+              </p>
+            ) : null}
+          </div>
           <div className="max-h-96 space-y-2 overflow-auto">
             {auditEntries.map((entry) => (
               <article
@@ -1420,7 +1391,15 @@ export default function ElectionCard({
                   {new Date(entry.createdAt).toLocaleString()} · {entry.action}
                 </p>
                 <p className="text-muted-foreground">
-                  IP address: {entry.ipAddress || 'Unavailable'}
+                  IP address: {entry.ipAddress || 'Not available'} · Browser ID:{' '}
+                  {entry.browserId || 'Not available'} · Session hash:{' '}
+                  {entry.sessionIdHash || 'Not available'} · Location:{' '}
+                  {entry.location || 'Location not known'}
+                </p>
+                <p className="mt-1 break-all text-muted-foreground">
+                  Audit chain #{entry.chainSequence || 'legacy'} ·{' '}
+                  {entry.chainStatus || 'legacy-unverified'} · hash{' '}
+                  {entry.entryHash || 'Not available'}
                 </p>
                 <p className="mt-1">
                   {entry.actorEmail || entry.metadata?.username || 'Voter'} ·{' '}
@@ -1434,24 +1413,6 @@ export default function ElectionCard({
                   <pre className="mt-2 overflow-auto whitespace-pre-wrap text-[10px] text-muted-foreground">
                     {JSON.stringify(entry.metadata, null, 2)}
                   </pre>
-                ) : null}
-                {isPlatformOwner ? (
-                  <div className="mt-2 flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => editAuditEntry(entry)}
-                      className="text-primary underline"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteAuditEntry(entry)}
-                      className="text-destructive underline"
-                    >
-                      Delete
-                    </button>
-                  </div>
                 ) : null}
               </article>
             ))}

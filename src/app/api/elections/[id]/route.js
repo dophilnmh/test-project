@@ -362,7 +362,6 @@ export async function DELETE(req, { params }) {
         }
 
         await ElectionVote.deleteMany({ electionId: election._id }).session(dbSession);
-        await ElectionAuditLog.deleteMany({ electionId: election._id }).session(dbSession);
         await ElectionBoothAttempt.deleteMany({ electionId: election._id }).session(dbSession);
         await ElectionPayment.deleteMany({ electionId: election._id }).session(dbSession);
         await ElectionReport.deleteMany({ electionId: election._id }).session(dbSession);

@@ -28,6 +28,9 @@ const activityLogSchema = new Schema(
     },
     ipAddress: { type: String, default: '' },
     userAgent: { type: String, default: '', maxlength: 500 },
+    browserId: { type: String, default: 'Not available', maxlength: 64 },
+    sessionIdHash: { type: String, default: 'Not available', maxlength: 64 },
+    location: { type: String, default: 'Location not known', maxlength: 160 },
   },
   { timestamps: true }
 );

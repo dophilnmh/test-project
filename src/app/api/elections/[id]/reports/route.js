@@ -16,6 +16,7 @@ import {
 } from '@/lib/elections';
 import { calculateElectionResults } from '@/lib/electionResults';
 import { safeFileName } from '@/lib/electionWorkbookExports';
+import { addPdfBranding } from '@/lib/pdfBranding';
 
 async function loadClosedElection(id) {
   const election = await Election.findById(id)
@@ -37,6 +38,7 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
   const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
   const margin = 42;
   const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
   const contentHashLabel = verificationCode;
 
   pdf.setFontSize(11);
@@ -62,9 +64,9 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
 
   pdf.addPage();
   pdf.setFontSize(18);
-  pdf.text('Election Summary', margin, 48);
+  pdf.text('Election Summary', margin, 92);
   autoTable(pdf, {
-    startY: 68,
+    startY: 108,
     head: [['Measure', 'Result']],
     body: [
       ['Total branches', String(results.summary.totalBranches)],
@@ -78,12 +80,15 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
     ],
     styles: { fontSize: 10, cellPadding: 6 },
     headStyles: { fillColor: [30, 64, 105] },
+    showHead: 'everyPage',
+    rowPageBreak: 'avoid',
+    margin: { top: 82, bottom: 48, left: margin, right: margin },
   });
 
   for (const post of results.posts) {
     pdf.addPage();
     pdf.setFontSize(16);
-    pdf.text(post.name, margin, 48);
+    pdf.text(post.name, margin, 92);
     const body = [];
     for (const branch of results.branches) {
       const branchPost = branch.posts.find(
@@ -100,13 +105,20 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
       }
     }
     autoTable(pdf, {
-      startY: 66,
+      startY: 108,
       head: [['Candidate Name', 'Branch', 'Votes Received', '% of Votes']],
       body,
       styles: { fontSize: 9, cellPadding: 5 },
       headStyles: { fillColor: [30, 64, 105] },
+      showHead: 'everyPage',
+      rowPageBreak: 'avoid',
+      margin: { top: 82, bottom: 48, left: margin, right: margin },
     });
-    const endY = pdf.lastAutoTable.finalY + 22;
+    let endY = pdf.lastAutoTable.finalY + 22;
+    if (endY + 80 > pageHeight - 48) {
+      pdf.addPage();
+      endY = 92;
+    }
     pdf.setFontSize(10);
     pdf.text(`Total eligible for post: ${post.totalEligible}`, margin, endY);
     pdf.text(`Total voted for post: ${post.totalVoted}`, margin, endY + 16);
@@ -114,7 +126,7 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
     pdf.text(`Did not vote: ${post.totalDidNotVote}`, margin, endY + 48);
     const winnerText =
       post.winner.status === 'tie'
-        ? `TIE — board decision or re-run required (${post.winner.tiedCandidates.join(', ')})`
+        ? `TIE - board decision or re-run required (${post.winner.tiedCandidates.join(', ')})`
         : post.winner.status === 'winner'
           ? `WINNER: ${post.winner.name}`
           : 'NO VOTES RECORDED';
@@ -126,9 +138,9 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
 
   pdf.addPage();
   pdf.setFontSize(16);
-  pdf.text('Turnout Per Branch', margin, 48);
+  pdf.text('Turnout Per Branch', margin, 92);
   autoTable(pdf, {
-    startY: 68,
+    startY: 108,
     head: [['Branch', 'Eligible', 'Voted', 'Not Voted', 'Turnout %']],
     body: results.branches.map((branch) => [
       branch.branch,
@@ -139,11 +151,14 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
     ]),
     styles: { fontSize: 9, cellPadding: 5 },
     headStyles: { fillColor: [30, 64, 105] },
+    showHead: 'everyPage',
+    rowPageBreak: 'avoid',
+    margin: { top: 82, bottom: 48, left: margin, right: margin },
   });
 
   pdf.addPage();
   pdf.setFontSize(18);
-  pdf.text('Official Sign-Off', margin, 54);
+  pdf.text('Official Sign-Off', margin, 92);
   const signatories = [
     'Election Super Admin Name: ______________________________',
     'Signature: ______________________________    Date: ______________',
@@ -159,22 +174,12 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
   ];
   pdf.setFontSize(11);
   signatories.forEach((line, index) => {
-    pdf.text(line, margin, 100 + index * 30);
+    pdf.text(line, margin, 136 + index * 30);
   });
   pdf.setFontSize(9);
-  pdf.text(`Verification code: ${contentHashLabel}`, margin, 470);
-  pdf.text(`Report version: ${version}`, margin, 486);
-
-  const pageCount = pdf.internal.getNumberOfPages();
-  for (let page = 1; page <= pageCount; page += 1) {
-    pdf.setPage(page);
-    pdf.setFontSize(8);
-    pdf.text(
-      `Official election report · ${verificationCode} · Page ${page} of ${pageCount}`,
-      margin,
-      pdf.internal.pageSize.getHeight() - 18
-    );
-  }
+  pdf.text(`Verification code: ${contentHashLabel}`, margin, 520);
+  pdf.text(`Report version: ${version}`, margin, 536);
+  addPdfBranding(pdf, `${election.electionName} - Official Results Report`);
   return Buffer.from(pdf.output('arraybuffer'));
 }
 

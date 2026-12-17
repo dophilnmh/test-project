@@ -294,11 +294,6 @@ export async function POST(req) {
         );
       }
       try {
-        await ElectionAuditLog.deleteMany({ electionId: createdElectionId });
-      } catch (cleanupError) {
-        console.error('Unable to remove incomplete election audit entries:', cleanupError);
-      }
-      try {
         if (assignedAccountType === 'organizer') {
           await Organizer.updateOne(
             { _id: assignedSuperAdminId },

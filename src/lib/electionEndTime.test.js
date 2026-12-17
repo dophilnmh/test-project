@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   canApplyElectionEndTimeAdjustment,
   canRequestElectionEndTimeAdjustment,
+  getElectionEndTimeAdjustmentWindow,
   isElectionEnded,
 } from './electionEndTime.js';
 
@@ -60,7 +61,7 @@ describe('election end-time lifecycle', () => {
     );
   });
 
-  it('lets Super Admin approval resume voting only after the scheduled close', () => {
+  it('does not allow approval after an election has completed', () => {
     const election = {
       status: 'activated',
       votingStatus: 'closed',
@@ -75,15 +76,51 @@ describe('election end-time lifecycle', () => {
         '2026-12-15T12:00:00.000Z',
         now
       ),
+      false
+    );
+  });
+
+  it('allows approval only for upcoming or ongoing elections, never closed elections', () => {
+    const upcoming = {
+      status: 'activated',
+      votingStatus: 'closed',
+      lifecycleStatus: 'approved',
+      electionStartAt: '2026-12-15T11:00:00.000Z',
+      electionEndAt: '2026-12-15T13:00:00.000Z',
+      closedAt: null,
+    };
+    const completed = {
+      status: 'activated',
+      votingStatus: 'closed',
+      lifecycleStatus: 'completed',
+      electionStartAt: '2026-12-15T08:00:00.000Z',
+      electionEndAt: '2026-12-15T09:00:00.000Z',
+      closedAt: '2026-12-15T09:00:00.000Z',
+    };
+
+    assert.equal(getElectionEndTimeAdjustmentWindow(upcoming, now), 'upcoming');
+    assert.equal(
+      canApplyElectionEndTimeAdjustment(
+        upcoming,
+        '2026-12-15T14:00:00.000Z',
+        now
+      ),
       true
     );
     assert.equal(
       canApplyElectionEndTimeAdjustment(
-        { ...election, closedAt: '2026-12-15T08:30:00.000Z' },
+        completed,
         '2026-12-15T12:00:00.000Z',
         now
       ),
       false
+    );
+    assert.equal(
+      getElectionEndTimeAdjustmentWindow(
+        { ...upcoming, closedAt: '2026-12-15T09:30:00.000Z' },
+        now
+      ),
+      null
     );
   });
 });

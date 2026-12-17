@@ -63,6 +63,25 @@ const organizerSchema = new Schema(
       ],
       default: [],
     },
+    electionOrganizerVerificationStatus: {
+      type: String,
+      enum: ['pending', 'verified', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    electionOrganizerVerificationNote: {
+      type: String,
+      default: '',
+      maxlength: 1000,
+    },
+    electionOrganizerVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    electionOrganizerVerifiedBy: {
+      type: String,
+      default: '',
+    },
     status: { type: String, default: 'active' },
     lastLoginAt: { type: Date, default: null },
     lastLoginLocation: { type: String, trim: true, maxlength: 240, default: '' },

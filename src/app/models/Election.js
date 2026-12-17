@@ -40,7 +40,15 @@ const candidateApplicationSchema = new Schema(
 
 const endTimeAdjustmentRequestSchema = new Schema(
   {
+    originalEndAt: { type: Date, default: null },
+    requestedDuration: { type: Number, min: 1, default: null },
+    durationUnit: {
+      type: String,
+      enum: ['minutes', 'hours'],
+      default: 'minutes',
+    },
     requestedEndAt: { type: Date, required: true },
+    approvedEndAt: { type: Date, default: null },
     reason: {
       type: String,
       enum: ['system_downtime', 'other'],
@@ -48,6 +56,7 @@ const endTimeAdjustmentRequestSchema = new Schema(
     },
     details: { type: String, required: true, trim: true, maxlength: 1000 },
     requestedById: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    requestedByName: { type: String, default: '', trim: true, maxlength: 120 },
     requestedByEmail: { type: String, required: true, trim: true, lowercase: true },
     requestedAt: { type: Date, default: Date.now },
     status: {
@@ -57,8 +66,11 @@ const endTimeAdjustmentRequestSchema = new Schema(
       index: true,
     },
     reviewedByEmail: { type: String, default: '' },
+    reviewedById: { type: String, default: '' },
     reviewedAt: { type: Date, default: null },
     reviewNote: { type: String, default: '', trim: true, maxlength: 1000 },
+    notificationSentAt: { type: Date, default: null },
+    notificationError: { type: String, default: '', maxlength: 500 },
   },
   { timestamps: true }
 );

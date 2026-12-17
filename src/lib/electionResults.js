@@ -1,4 +1,4 @@
-import { hasSubmittedBallot } from '@/lib/elections';
+import { hasSubmittedBallot } from './elections.js';
 
 function summarizeVoters(voters) {
   const totalEligible = voters.length;
@@ -50,9 +50,12 @@ export function calculateElectionResults(election, groupedVotes, branchName) {
 
   const branchScoped = branchName !== null;
   const allVoters = election.voters || [];
+  const configuredBranches = Array.isArray(election.branches)
+    ? election.branches
+    : [];
   const branchNames = [
     ...new Set([
-      ...(election.branches || []),
+      ...configuredBranches,
       ...countsByBranch.keys(),
     ]),
   ];

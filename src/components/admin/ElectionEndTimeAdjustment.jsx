@@ -1,14 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-
-function toLocalDateTime(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
+import { canRequestElectionEndTimeAdjustment } from '@/lib/electionEndTime';
 
 async function readResponse(response) {
   const data = await response.json();
@@ -20,11 +13,8 @@ async function readResponse(response) {
 
 export default function ElectionEndTimeAdjustment({ election, onRequested }) {
   const [open, setOpen] = useState(false);
-  const [requestedEndAt, setRequestedEndAt] = useState(
-    toLocalDateTime(
-      new Date(new Date(election.electionEndAt).getTime() + 60 * 60 * 1000)
-    )
-  );
+  const [requestedDuration, setRequestedDuration] = useState('5');
+  const [durationUnit, setDurationUnit] = useState('minutes');
   const [reason, setReason] = useState('system_downtime');
   const [details, setDetails] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,7 +24,7 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
   const pendingRequest = [...requests]
     .reverse()
     .find((item) => item.status === 'pending');
-  const latestRequest = requests.at(-1);
+  const canRequest = canRequestElectionEndTimeAdjustment(election);
 
   async function submitRequest(event) {
     event.preventDefault();
@@ -47,13 +37,15 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            requestedEndAt: new Date(requestedEndAt).toISOString(),
+            requestedDuration: Number(requestedDuration),
+            durationUnit,
             reason,
             details,
           }),
         })
       );
       setMessage(data.message);
+      setRequestedDuration('5');
       setDetails('');
       setOpen(false);
       await onRequested?.();
@@ -68,13 +60,16 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
     <section className="rounded-xl border border-border bg-background p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h4 className="font-semibold">Adjust election end time</h4>
+          <h4 className="font-semibold">{election.electionName}</h4>
           <p className="mt-1 text-sm text-muted-foreground">
-            Requests are reviewed by a platform Super Admin. Voting remains on its current
-            schedule until the request is approved.
+            Submit a request while voting is open. A Super Admin reviews it and makes
+            any schedule change; voting stays on the current schedule until approval.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Current scheduled end: {new Date(election.electionEndAt).toLocaleString()}
           </p>
         </div>
-        {!pendingRequest ? (
+        {canRequest && !pendingRequest ? (
           <button
             type="button"
             onClick={() => {
@@ -90,33 +85,78 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
 
       {pendingRequest ? (
         <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-sm">
-          Request pending Super Admin review · proposed end{' '}
-          {new Date(pendingRequest.requestedEndAt).toLocaleString()}
+          Status: Pending Super Admin review · submitted{' '}
+          {new Date(pendingRequest.requestedAt || pendingRequest.createdAt).toLocaleString()}
         </p>
-      ) : latestRequest ? (
+      ) : null}
+      {!canRequest && !pendingRequest ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Latest request: {latestRequest.status}
-          {latestRequest.reviewNote ? ` · ${latestRequest.reviewNote}` : ''}
+          New requests can only be submitted while this election is ongoing and voting is open.
         </p>
       ) : null}
       {message ? <p role="status" className="mt-3 text-sm text-emerald-700">{message}</p> : null}
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p> : null}
 
-      {open && !pendingRequest ? (
+      {requests.length ? (
+        <div className="mt-4 space-y-2">
+          <h5 className="text-sm font-semibold">Request history</h5>
+          {[...requests].reverse().map((item) => (
+            <article key={item._id} className="rounded-lg border border-border p-3 text-sm">
+              <p className="font-medium">
+                Status: {item.status === 'rejected' ? 'Declined' : item.status}
+                {' · '}{new Date(item.requestedAt || item.createdAt).toLocaleString()}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                Requested {item.requestedDuration
+                  ? `${item.requestedDuration} ${item.durationUnit || 'minutes'}`
+                  : `until ${new Date(item.requestedEndAt).toLocaleString()}`}
+                {item.status === 'approved' && item.approvedEndAt
+                  ? ` · Updated end: ${new Date(item.approvedEndAt).toLocaleString()}`
+                  : ''}
+              </p>
+              {item.reviewNote ? (
+                <p className="mt-1 text-muted-foreground">Super Admin note: {item.reviewNote}</p>
+              ) : null}
+              {item.reviewedAt ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Reviewed {new Date(item.reviewedAt).toLocaleString()}
+                  {item.reviewedByEmail ? ` by ${item.reviewedByEmail}` : ''}
+                </p>
+              ) : null}
+              {item.notificationError ? (
+                <p className="mt-1 text-xs text-destructive">
+                  The request status was saved, but its email notification could not be delivered.
+                </p>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      ) : null}
+
+      {open && canRequest && !pendingRequest ? (
         <form onSubmit={submitRequest} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
-            Proposed new end time
+            Additional time required
             <input
-              type="datetime-local"
+              type="number"
+              min="1"
+              step="1"
               required
-              min={toLocalDateTime(new Date())}
-              value={requestedEndAt}
-              onChange={(event) => setRequestedEndAt(event.target.value)}
+              value={requestedDuration}
+              onChange={(event) => setRequestedDuration(event.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-card px-3 py-2"
             />
-            <span className="mt-1 block text-xs text-muted-foreground">
-              Must be later than the current scheduled end time.
-            </span>
+          </label>
+          <label className="block text-sm">
+            Time unit
+            <select
+              value={durationUnit}
+              onChange={(event) => setDurationUnit(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-input bg-card px-3 py-2"
+            >
+              <option value="minutes">Minutes</option>
+              <option value="hours">Hours</option>
+            </select>
           </label>
           <label className="block text-sm">
             Reason category

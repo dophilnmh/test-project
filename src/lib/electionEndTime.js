@@ -8,19 +8,38 @@ export function isElectionEnded(election, now = new Date()) {
   );
 }
 
-export function canRequestElectionEndTimeAdjustment(election, now = new Date()) {
+export function getElectionEndTimeAdjustmentWindow(
+  election,
+  now = new Date()
+) {
   const startAt = new Date(
     election?.electionStartAt || election?.electionDate || NaN
   );
   const endAt = new Date(election?.electionEndAt || NaN);
-  return Boolean(
-    election?.status === 'activated' &&
-      election?.votingStatus === 'open' &&
-      !Number.isNaN(startAt.getTime()) &&
-      !Number.isNaN(endAt.getTime()) &&
-      now >= startAt &&
-      now < endAt
-  );
+  if (
+    election?.status !== 'activated' ||
+    election?.lifecycleStatus === 'completed' ||
+    Number.isNaN(startAt.getTime()) ||
+    Number.isNaN(endAt.getTime()) ||
+    now >= endAt
+  ) {
+    return null;
+  }
+
+  if (now < startAt) {
+    return election.votingStatus === 'closed' && !election.closedAt
+      ? 'upcoming'
+      : null;
+  }
+
+  return election.votingStatus === 'open' ? 'ongoing' : null;
+}
+
+export function canRequestElectionEndTimeAdjustment(
+  election,
+  now = new Date()
+) {
+  return getElectionEndTimeAdjustmentWindow(election, now) === 'ongoing';
 }
 
 export function canApplyElectionEndTimeAdjustment(
@@ -35,18 +54,9 @@ export function canApplyElectionEndTimeAdjustment(
     Number.isNaN(proposedEndAt.getTime()) ||
     proposedEndAt <= endAt ||
     proposedEndAt <= now ||
-    election?.status !== 'activated'
+    !getElectionEndTimeAdjustmentWindow(election, now)
   ) {
     return false;
   }
-  if (canRequestElectionEndTimeAdjustment(election, now)) return true;
-
-  const closedAt = new Date(election?.closedAt || NaN);
-  return Boolean(
-    election?.votingStatus === 'closed' &&
-      election?.lifecycleStatus === 'completed' &&
-      endAt <= now &&
-      !Number.isNaN(closedAt.getTime()) &&
-      closedAt.getTime() === endAt.getTime()
-  );
+  return true;
 }

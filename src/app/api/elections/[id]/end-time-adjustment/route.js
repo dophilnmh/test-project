@@ -7,6 +7,7 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import {
   canApplyElectionEndTimeAdjustment,
   canRequestElectionEndTimeAdjustment,
+  getElectionEndTimeAdjustmentWindow,
 } from '@/lib/electionEndTime';
 import {
   isElectionSuperAdmin,
@@ -14,6 +15,7 @@ import {
   normalizeEmail,
 } from '@/lib/elections';
 import { syncElectionSchedule } from '@/lib/electionSchedule';
+import { sendMailSafe } from '@/lib/mailer';
 
 export async function POST(request, { params }) {
   try {
@@ -34,11 +36,14 @@ export async function POST(request, { params }) {
     }
 
     const body = await request.json();
-    const requestedEndAt = new Date(body?.requestedEndAt);
+    const requestedDuration = body?.requestedDuration;
+    const durationUnit = String(body?.durationUnit || '').trim();
     const reason = String(body?.reason || '').trim();
     const details = String(body?.details || '').trim();
     if (
-      Number.isNaN(requestedEndAt.getTime()) ||
+      !Number.isSafeInteger(requestedDuration) ||
+      requestedDuration < 1 ||
+      !['minutes', 'hours'].includes(durationUnit) ||
       !['system_downtime', 'other'].includes(reason) ||
       details.length < 5 ||
       details.length > 1000
@@ -47,7 +52,7 @@ export async function POST(request, { params }) {
         {
           success: false,
           message:
-            'Choose a reason and enter an explanation of 5 to 1000 characters with a valid proposed end time.',
+            'Enter a positive whole number of minutes or hours and a reason of 5 to 1000 characters.',
         },
         { status: 400 }
       );
@@ -62,7 +67,7 @@ export async function POST(request, { params }) {
       );
     }
     if (
-      session.user.role !== 'election_superadmin' ||
+      !['election_superadmin', 'organizer'].includes(session.user.role) ||
       !isElectionSuperAdmin(session.user, election)
     ) {
       return NextResponse.json(
@@ -82,11 +87,27 @@ export async function POST(request, { params }) {
         { status: 409 }
       );
     }
-    if (requestedEndAt <= election.electionEndAt || requestedEndAt <= now) {
+    const originalEndAt = new Date(election.electionEndAt);
+    const durationInMilliseconds =
+      requestedDuration * (durationUnit === 'hours' ? 60 : 1) * 60 * 1000;
+    if (!Number.isSafeInteger(durationInMilliseconds)) {
+      return NextResponse.json(
+        { success: false, message: 'The requested extension is too large.' },
+        { status: 400 }
+      );
+    }
+    const requestedEndAt = new Date(
+      originalEndAt.getTime() + durationInMilliseconds
+    );
+    if (
+      Number.isNaN(requestedEndAt.getTime()) ||
+      requestedEndAt <= originalEndAt ||
+      requestedEndAt <= now
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'The proposed end time must be later than the current scheduled end time.',
+          message: 'The requested extension must produce a valid end time after the current scheduled end.',
         },
         { status: 400 }
       );
@@ -102,29 +123,68 @@ export async function POST(request, { params }) {
       );
     }
 
-    const savedElection = await Election.findOneAndUpdate(
-      {
-        _id: election._id,
-        status: 'activated',
-        votingStatus: 'open',
-        electionEndAt: election.electionEndAt,
-        endTimeAdjustmentRequests: {
-          $not: { $elemMatch: { status: 'pending' } },
-        },
-      },
-      {
-        $push: {
-          endTimeAdjustmentRequests: {
-            requestedEndAt,
-            reason,
-            details,
-            requestedById: session.user.id || null,
-            requestedByEmail: normalizeEmail(session.user.email),
+    const dbSession = await mongoose.startSession();
+    let savedElection;
+    try {
+      await dbSession.withTransaction(async () => {
+        savedElection = await Election.findOneAndUpdate(
+          {
+            _id: election._id,
+            status: 'activated',
+            votingStatus: 'open',
+            electionEndAt: election.electionEndAt,
+            endTimeAdjustmentRequests: {
+              $not: { $elemMatch: { status: 'pending' } },
+            },
           },
-        },
-      },
-      { new: true }
-    );
+          {
+            $push: {
+              endTimeAdjustmentRequests: {
+                requestedEndAt,
+                originalEndAt,
+                requestedDuration,
+                durationUnit,
+                reason,
+                details,
+                requestedById: session.user.id || null,
+                requestedByName: String(session.user.name || '').trim(),
+                requestedByEmail: normalizeEmail(session.user.email),
+              },
+            },
+          },
+          { new: true, session: dbSession }
+        );
+        if (!savedElection) return;
+
+        const requestRecord = savedElection.endTimeAdjustmentRequests.at(-1);
+        await ElectionAuditLog.create(
+          [
+            {
+              electionId: election._id,
+              actorId: String(session.user.id || ''),
+              actorEmail: normalizeEmail(session.user.email),
+              actorRole: String(session.user.role || ''),
+              action: 'election_end_time_adjustment_requested',
+              details: 'Election Organizer requested a scheduled end-time adjustment.',
+              metadata: {
+                requestId: String(requestRecord._id),
+                originalEndAt: originalEndAt.toISOString(),
+                requestedEndAt: requestedEndAt.toISOString(),
+                requestedDuration,
+                durationUnit,
+                reason,
+                details,
+                requestedByName: String(session.user.name || '').trim(),
+                requestedByEmail: normalizeEmail(session.user.email),
+              },
+            },
+          ],
+          { session: dbSession }
+        );
+      });
+    } finally {
+      await dbSession.endSession();
+    }
     if (!savedElection) {
       return NextResponse.json(
         { success: false, message: 'Election state changed or a request is already pending. Refresh and try again.' },
@@ -132,20 +192,6 @@ export async function POST(request, { params }) {
       );
     }
     const savedRequest = savedElection.endTimeAdjustmentRequests.at(-1);
-    await ElectionAuditLog.create({
-      electionId: election._id,
-      actorId: String(session.user.id || ''),
-      actorEmail: normalizeEmail(session.user.email),
-      actorRole: String(session.user.role || ''),
-      action: 'election_end_time_adjustment_requested',
-      details: 'Election Organizer requested a scheduled end-time adjustment.',
-      metadata: {
-        requestId: String(savedRequest._id),
-        requestedEndAt: requestedEndAt.toISOString(),
-        reason,
-        details,
-      },
-    });
 
     return NextResponse.json({
       success: true,
@@ -181,6 +227,9 @@ export async function PATCH(request, { params }) {
     const requestId = String(body?.requestId || '').trim();
     const action = String(body?.action || '').trim();
     const reviewNote = String(body?.reviewNote || '').trim();
+    const approvedEndAt = new Date(
+      body?.adjustedEndAt || body?.requestedEndAt || NaN
+    );
     if (!mongoose.Types.ObjectId.isValid(requestId)) {
       return NextResponse.json(
         { success: false, message: 'Invalid adjustment request ID.' },
@@ -217,24 +266,23 @@ export async function PATCH(request, { params }) {
     }
 
     let updateEndAt = false;
-    let reopenAfterApproval = false;
+    let reviewAt = new Date();
     if (action === 'approve') {
       await syncElectionSchedule(election);
-      const now = new Date();
+      reviewAt = new Date();
       if (
         !canApplyElectionEndTimeAdjustment(
           election,
-          adjustment.requestedEndAt,
-          now
+          approvedEndAt,
+          reviewAt
         )
       ) {
         return NextResponse.json(
-          { success: false, message: 'This election is no longer eligible for an end-time extension.' },
+          { success: false, message: 'Only upcoming or ongoing elections can receive an end-time extension.' },
           { status: 409 }
         );
       }
       updateEndAt = true;
-      reopenAfterApproval = election.votingStatus === 'closed';
     }
 
     const update = {
@@ -243,19 +291,16 @@ export async function PATCH(request, { params }) {
           action === 'approve' ? 'approved' : 'rejected',
         'endTimeAdjustmentRequests.$[request].reviewedByEmail':
           normalizeEmail(session.user.email),
-        'endTimeAdjustmentRequests.$[request].reviewedAt': new Date(),
+        'endTimeAdjustmentRequests.$[request].reviewedById':
+          String(session.user.id || ''),
+        'endTimeAdjustmentRequests.$[request].reviewedAt': reviewAt,
         'endTimeAdjustmentRequests.$[request].reviewNote': reviewNote,
       },
     };
     if (updateEndAt) {
-      update.$set.electionEndAt = adjustment.requestedEndAt;
-      if (reopenAfterApproval) {
-        update.$set.votingStatus = 'open';
-        update.$set.lifecycleStatus = 'active';
-        update.$set.openedAt =
-          election.openedAt || election.electionStartAt || election.electionDate;
-        update.$set.closedAt = null;
-      }
+      update.$set.electionEndAt = approvedEndAt;
+      update.$set['endTimeAdjustmentRequests.$[request].approvedEndAt'] =
+        approvedEndAt;
     }
     const filter = {
       _id: election._id,
@@ -266,23 +311,95 @@ export async function PATCH(request, { params }) {
     if (updateEndAt) {
       filter.status = 'activated';
       filter.electionEndAt = election.electionEndAt;
-      if (reopenAfterApproval) {
+      filter.lifecycleStatus = { $ne: 'completed' };
+      const adjustmentWindow = getElectionEndTimeAdjustmentWindow(
+        election,
+        reviewAt
+      );
+      if (adjustmentWindow === 'upcoming') {
         filter.votingStatus = 'closed';
-        filter.lifecycleStatus = 'completed';
-        filter.closedAt = election.electionEndAt;
+        filter.closedAt = null;
+        filter.$expr = {
+          $gt: [
+            { $ifNull: ['$electionStartAt', '$electionDate'] },
+            reviewAt,
+          ],
+        };
       } else {
         filter.votingStatus = 'open';
-        filter.electionEndAt = {
-          $gt: new Date(),
-          $eq: election.electionEndAt,
+        filter.$expr = {
+          $and: [
+            {
+              $lte: [
+                { $ifNull: ['$electionStartAt', '$electionDate'] },
+                reviewAt,
+              ],
+            },
+            { $gt: ['$electionEndAt', reviewAt] },
+          ],
         };
       }
     }
 
-    const updatedElection = await Election.findOneAndUpdate(filter, update, {
-      new: true,
-      arrayFilters: [{ 'request._id': requestId, 'request.status': 'pending' }],
-    });
+    const requestReason = adjustment.reason;
+    const organizerReason = adjustment.details;
+    const originalEndAt = new Date(election.electionEndAt);
+    const auditMetadata = {
+      requestId,
+      originalEndAt: originalEndAt.toISOString(),
+      requestedEndAt: adjustment.requestedEndAt.toISOString(),
+      requestedDuration: adjustment.requestedDuration || null,
+      durationUnit: adjustment.durationUnit || '',
+      requestReason,
+      organizerReason,
+      requestedById: String(adjustment.requestedById || ''),
+      requestedByName: adjustment.requestedByName || '',
+      requestedByEmail: adjustment.requestedByEmail,
+      newEndAt: updateEndAt ? approvedEndAt.toISOString() : null,
+      reviewedById: String(session.user.id || ''),
+      reviewedByEmail: normalizeEmail(session.user.email),
+      reviewedAt: reviewAt.toISOString(),
+      approvedById: updateEndAt ? String(session.user.id || '') : '',
+      approvedByEmail: updateEndAt
+        ? normalizeEmail(session.user.email)
+        : '',
+      changedAt: updateEndAt ? reviewAt.toISOString() : null,
+      reviewNote,
+    };
+    const dbSession = await mongoose.startSession();
+    let updatedElection;
+    try {
+      await dbSession.withTransaction(async () => {
+        updatedElection = await Election.findOneAndUpdate(filter, update, {
+          new: true,
+          arrayFilters: [
+            { 'request._id': requestId, 'request.status': 'pending' },
+          ],
+          session: dbSession,
+        });
+        if (!updatedElection) return;
+
+        await ElectionAuditLog.create(
+          [
+            {
+              electionId: election._id,
+              actorId: String(session.user.id || ''),
+              actorEmail: normalizeEmail(session.user.email),
+              actorRole: String(session.user.role || ''),
+              action: `election_end_time_adjustment_${action === 'approve' ? 'approved' : 'rejected'}`,
+              details:
+                action === 'approve'
+                  ? 'Super Admin approved an election end-time adjustment.'
+                  : 'Super Admin rejected an election end-time adjustment.',
+              metadata: auditMetadata,
+            },
+          ],
+          { session: dbSession }
+        );
+      });
+    } finally {
+      await dbSession.endSession();
+    }
     if (!updatedElection) {
       return NextResponse.json(
         { success: false, message: 'Election state changed or this request was already reviewed. Refresh and try again.' },
@@ -290,31 +407,69 @@ export async function PATCH(request, { params }) {
       );
     }
     const updatedRequest = updatedElection.endTimeAdjustmentRequests.id(requestId);
-    await ElectionAuditLog.create({
-      electionId: election._id,
-      actorId: String(session.user.id || ''),
-      actorEmail: normalizeEmail(session.user.email),
-      actorRole: String(session.user.role || ''),
-      action: `election_end_time_adjustment_${action === 'approve' ? 'approved' : 'rejected'}`,
-      details:
+
+    const notification = await sendMailSafe({
+      to: adjustment.requestedByEmail,
+      subject: `Election time extension ${action === 'approve' ? 'approved' : 'declined'}: ${election.electionName}`,
+      text: [
+        `Your election time extension request for "${election.electionName}" was ${action === 'approve' ? 'approved' : 'declined'} by the Super Admin.`,
         action === 'approve'
-          ? 'Super Admin approved an election end-time adjustment.'
-          : 'Super Admin rejected an election end-time adjustment.',
-      metadata: {
-        requestId,
-        requestedEndAt: adjustment.requestedEndAt.toISOString(),
-        reviewNote,
-      },
+          ? `The election end date and time (UTC) is now ${approvedEndAt.toISOString()}.`
+          : '',
+        reviewNote ? `Super Admin note: ${reviewNote}` : '',
+        `Request reason: ${adjustment.details}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     });
+    const notificationSentAt = notification.ok ? new Date() : null;
+    let notificationTrackingError = '';
+    try {
+      const trackingUpdate = await Election.updateOne(
+        {
+          _id: election._id,
+          'endTimeAdjustmentRequests._id': requestId,
+        },
+        {
+          $set: {
+            'endTimeAdjustmentRequests.$.notificationSentAt': notificationSentAt,
+            'endTimeAdjustmentRequests.$.notificationError': notification.ok
+              ? ''
+              : String(notification.message || 'Notification delivery failed.').slice(
+                  0,
+                  500
+                ),
+          },
+        }
+      );
+      if (!trackingUpdate.matchedCount) {
+        notificationTrackingError =
+          'The notification result could not be recorded on the request.';
+      }
+    } catch (trackingError) {
+      console.error('Unable to record the election extension notification result:', trackingError);
+      notificationTrackingError =
+        trackingError.message || 'The notification result could not be recorded.';
+    }
+
+    const notificationMessage = notification.ok
+      ? 'The organizer was notified by email.'
+      : `The request status was saved, but the organizer notification could not be delivered: ${notification.message}`;
 
     return NextResponse.json({
       success: true,
       message:
-        action === 'approve'
-          ? 'End-time adjustment approved.'
-          : 'End-time adjustment rejected.',
+        `${action === 'approve' ? 'End-time adjustment approved.' : 'End-time adjustment declined.'} ${notificationMessage}${
+          notificationTrackingError
+            ? ` ${notificationTrackingError}`
+            : ''
+        }`,
       electionEndAt: updatedElection.electionEndAt,
-      request: updatedRequest,
+      request: {
+        ...updatedRequest.toObject(),
+        notificationSentAt,
+        notificationError: notification.ok ? '' : notification.message,
+      },
     });
   } catch (error) {
     return NextResponse.json(

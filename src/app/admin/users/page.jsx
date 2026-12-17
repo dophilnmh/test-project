@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import ElectionOrganizerKycReview from '@/components/admin/ElectionOrganizerKycReview';
+import ElectionOrganizerVerificationReview from '@/components/admin/ElectionOrganizerVerificationReview';
 
 const initialForm = {
   firstName: '',
@@ -473,7 +473,7 @@ export default function AdminUsersPage() {
                 <th scope="col" className="px-4 py-3">Phone</th>
                 <th scope="col" className="px-4 py-3">Role</th>
                 <th scope="col" className="px-4 py-3">Status</th>
-                <th scope="col" className="px-4 py-3">Election KYC</th>
+                <th scope="col" className="px-4 py-3">Election verification</th>
                 <th scope="col" className="px-4 py-3">Joined</th>
                 <th scope="col" className="px-4 py-3">Last login</th>
                 <th scope="col" className="px-4 py-3">Login location</th>
@@ -544,7 +544,7 @@ export default function AdminUsersPage() {
                     </td>
                     <td className="px-4 py-3">
                       {role === 'election_superadmin' ? (
-                        <ElectionOrganizerKycReview
+                        <ElectionOrganizerVerificationReview
                           user={user}
                           canReview={currentUserRole === 'superadmin'}
                           onReviewed={() => loadUsers(page)}

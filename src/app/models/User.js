@@ -73,6 +73,25 @@ const userSchema = new Schema(
       ],
       default: [],
     },
+    electionOrganizerVerificationStatus: {
+      type: String,
+      enum: ['pending', 'verified', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    electionOrganizerVerificationNote: {
+      type: String,
+      default: '',
+      maxlength: 1000,
+    },
+    electionOrganizerVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    electionOrganizerVerifiedBy: {
+      type: String,
+      default: '',
+    },
     branchName: {
       type: String,
       default: '',

@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import OrganizerKycReviewDialog from '@/components/admin/OrganizerKycReviewDialog';
+import ElectionOrganizerVerificationReview from '@/components/admin/ElectionOrganizerVerificationReview';
 
 function formatDate(value) {
   if (!value) return '-';
@@ -572,7 +573,7 @@ export default function AdminOrganizersPage() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted-foreground">KYC:</span>
+                <span className="text-muted-foreground">Event KYC:</span>
                 <strong className="capitalize">
                   {String(organizer.kycStatus || 'not_submitted').replaceAll('_', ' ')}
                 </strong>
@@ -586,6 +587,23 @@ export default function AdminOrganizersPage() {
                     {organizer.kycStatus === 'pending' ? 'Review KYC' : 'View KYC'}
                   </button>
                 ) : null}
+                <span className="ml-3 text-muted-foreground">
+                  Election verification:
+                </span>
+                <ElectionOrganizerVerificationReview
+                  user={organizer}
+                  basePath="/api/admin/organizers"
+                  canReview={canReviewKyc}
+                  onReviewed={() =>
+                    loadOrganizers({
+                      page: pagination.page,
+                      q: query,
+                      status: statusFilter,
+                      limit: pageSize,
+                      silent: true,
+                    })
+                  }
+                />
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -4,7 +4,10 @@ import autoTable from 'jspdf-autotable';
 import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
+import ElectionAuditChain from '@/app/models/ElectionAuditChain';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import { verifyElectionAuditChain } from '@/lib/electionAuditChain';
+import { addPdfBranding } from '@/lib/pdfBranding';
 import {
   isElectionSuperAdmin,
   isPlatformOwner,
@@ -58,6 +61,8 @@ export async function GET(req, { params }) {
     const entries = await ElectionAuditLog.find({ electionId: election._id })
       .sort({ createdAt: 1 })
       .lean();
+    const chainHead = await ElectionAuditChain.findById(election._id).lean();
+    const integrity = verifyElectionAuditChain(entries, chainHead);
     const url = new URL(req.url);
     const format = url.searchParams.get('format');
     if (format === 'json') {
@@ -73,8 +78,19 @@ export async function GET(req, { params }) {
             action: entry.action,
             details: entry.details,
             metadata: entry.metadata || {},
-            ipAddress: entry.ipAddress || '',
+            userAgent: entry.userAgent || '',
+            ipAddress: entry.ipAddress || 'Not available',
+            browserId: entry.browserId || 'Not available',
+            sessionIdHash: entry.sessionIdHash || 'Not available',
+            location: entry.location || 'Location not known',
+            chainSequence: entry.chainSequence || null,
+            previousHash: entry.previousHash || '',
+            entryHash: entry.entryHash || '',
+            chainStatus: entry.chainSequence
+              ? integrity.status
+              : 'legacy-unverified',
           })),
+          integrity,
         },
         { headers: { 'Cache-Control': 'no-store' } }
       );
@@ -85,31 +101,88 @@ export async function GET(req, { params }) {
       entry.actorRole,
       entry.action,
       entry.details,
-      entry.ipAddress || '',
+      entry.ipAddress || 'Not available',
+      entry.browserId || 'Not available',
+      entry.sessionIdHash || 'Not available',
+      entry.location || 'Location not known',
+      entry.chainSequence || 'Legacy',
+      entry.previousHash || 'Not available',
+      entry.entryHash || 'Not available',
+      entry.chainSequence ? integrity.status : 'Legacy - not chained',
+      entry.userAgent || '',
       JSON.stringify(entry.metadata || {}),
     ]);
 
     const fileName = `${safeFileName(election.electionName)}-audit-log`;
     if (format === 'pdf') {
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
-      pdf.setFontSize(15);
-      pdf.text(`${election.electionName} - Audit Log`, 32, 32);
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a2' });
+      pdf.setFontSize(9);
+      pdf.text(
+        `${election.electionName} - Audit Log - Chain ${integrity.status}; ${integrity.chainedEntries} chained, ${integrity.legacyEntries} legacy`,
+        42,
+        88,
+        { maxWidth: pdf.internal.pageSize.getWidth() - 84 }
+      );
       autoTable(pdf, {
-        startY: 48,
-        head: [['Timestamp (UTC)', 'Actor', 'Role', 'Action', 'Details', 'IP address', 'Metadata']],
+        startY: 100,
+        head: [[
+          'Timestamp (UTC)',
+          'Actor',
+          'Role',
+          'Action',
+          'Details',
+          'IP address',
+          'Browser ID',
+          'Session hash',
+          'Location',
+          'Sequence',
+          'Previous hash',
+          'Entry hash',
+          'Chain status',
+          'User agent',
+          'Metadata',
+        ]],
         body: rows,
-        styles: { fontSize: 7, cellPadding: 4, overflow: 'linebreak' },
+        styles: { fontSize: 6, cellPadding: 3, overflow: 'linebreak' },
         headStyles: { fillColor: [30, 64, 105] },
+        showHead: 'everyPage',
+        rowPageBreak: 'avoid',
+        margin: { top: 78, bottom: 48, left: 42, right: 42 },
         columnStyles: {
-          0: { cellWidth: 105 },
-          1: { cellWidth: 95 },
-          2: { cellWidth: 75 },
-          3: { cellWidth: 100 },
-          4: { cellWidth: 190 },
-          5: { cellWidth: 100 },
-          6: { cellWidth: 190 },
+          0: { cellWidth: 80 },
+          1: { cellWidth: 80 },
+          2: { cellWidth: 40 },
+          3: { cellWidth: 80 },
+          4: { cellWidth: 130 },
+          5: { cellWidth: 60 },
+          6: { cellWidth: 55 },
+          7: { cellWidth: 65 },
+          8: { cellWidth: 60 },
+          9: { cellWidth: 35 },
+          10: { cellWidth: 85 },
+          11: { cellWidth: 85 },
+          12: { cellWidth: 65 },
+          13: { cellWidth: 110 },
+          14: { cellWidth: 130 },
         },
       });
+      pdf.addPage();
+      pdf.setFontSize(18);
+      pdf.text('Audit Trail Sign-Off', 42, 100);
+      pdf.setFontSize(11);
+      pdf.text(`Election: ${election.electionName}`, 42, 136);
+      pdf.text(`Chain integrity: ${integrity.status}`, 42, 160);
+      pdf.text(
+        `Chained entries: ${integrity.chainedEntries}; legacy entries not verifiable: ${integrity.legacyEntries}`,
+        42,
+        184,
+        { maxWidth: pdf.internal.pageSize.getWidth() - 84 }
+      );
+      pdf.text('Prepared by: __________________________________________', 42, 248);
+      pdf.text('Signature: __________________________  Date: ___________', 42, 276);
+      pdf.text('Reviewed by: __________________________________________', 42, 330);
+      pdf.text('Signature: __________________________  Date: ___________', 42, 358);
+      addPdfBranding(pdf, `${election.electionName} - Audit Log`);
       return new Response(Buffer.from(pdf.output('arraybuffer')), {
         headers: {
           'Content-Type': 'application/pdf',
@@ -128,6 +201,14 @@ export async function GET(req, { params }) {
         { header: 'Action', key: 'action', width: 28 },
         { header: 'Details', key: 'details', width: 60 },
         { header: 'IP address', key: 'ipAddress', width: 24 },
+        { header: 'Browser ID', key: 'browserId', width: 38 },
+        { header: 'Session hash', key: 'sessionHash', width: 38 },
+        { header: 'Location', key: 'location', width: 34 },
+        { header: 'Chain sequence', key: 'sequence', width: 16 },
+        { header: 'Previous hash', key: 'previousHash', width: 64 },
+        { header: 'Entry hash', key: 'entryHash', width: 64 },
+        { header: 'Chain status', key: 'chainStatus', width: 24 },
+        { header: 'User agent', key: 'userAgent', width: 60 },
         { header: 'Metadata', key: 'metadata', width: 60 },
       ],
       rows

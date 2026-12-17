@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
+import ElectionAuditChain from '@/app/models/ElectionAuditChain';
+import {
+  calculateAuditEntryHash,
+  GENESIS_AUDIT_HASH,
+} from '@/lib/electionAuditChain';
 
 const { Schema } = mongoose;
+export { calculateAuditEntryHash, GENESIS_AUDIT_HASH };
 
 const electionAuditLogSchema = new Schema(
   {
@@ -18,11 +24,177 @@ const electionAuditLogSchema = new Schema(
     metadata: { type: Schema.Types.Mixed, default: {} },
     ipAddress: { type: String, default: '' },
     userAgent: { type: String, default: '', maxlength: 500 },
+    browserId: { type: String, default: 'Not available', maxlength: 64 },
+    sessionIdHash: { type: String, default: 'Not available', maxlength: 64 },
+    location: { type: String, default: 'Location not known', maxlength: 160 },
+    chainSequence: { type: Number, default: null, min: 1 },
+    previousHash: { type: String, default: '' },
+    entryHash: { type: String, default: '' },
   },
   { timestamps: true }
 );
 
 electionAuditLogSchema.index({ electionId: 1, createdAt: -1 });
+electionAuditLogSchema.index(
+  { electionId: 1, chainSequence: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { chainSequence: { $type: 'number' } },
+  }
+);
 
-export default mongoose.models.ElectionAuditLog ||
+electionAuditLogSchema.pre('save', function preventAuditMutation() {
+  if (!this.isNew) throw new Error('Election audit entries are immutable.');
+});
+
+for (const operation of [
+  'updateOne',
+  'updateMany',
+  'findOneAndUpdate',
+  'replaceOne',
+  'deleteOne',
+  'deleteMany',
+  'findOneAndDelete',
+]) {
+  electionAuditLogSchema.pre(operation, function preventAuditMutation() {
+    throw new Error('Election audit entries are immutable.');
+  });
+}
+
+const ElectionAuditLog =
+  mongoose.models.ElectionAuditLog ||
   mongoose.model('ElectionAuditLog', electionAuditLogSchema);
+
+const auditCreateWrapped = Symbol.for('nimbly.electionAudit.createWrapped');
+if (!ElectionAuditLog[auditCreateWrapped]) {
+  const originalCreate = ElectionAuditLog.create.bind(ElectionAuditLog);
+  const originalInsertMany = ElectionAuditLog.insertMany.bind(ElectionAuditLog);
+
+  async function persistChained(entries, persist, options = {}) {
+    if (entries.some((entry) => !entry?.electionId)) {
+      throw new Error('Election audit entries require an election id.');
+    }
+    const docs = entries.map((entry) => ({
+      ...(typeof entry?.toObject === 'function' ? entry.toObject() : entry),
+    }));
+    for (const entry of docs) {
+      if (entry.ipAddress === undefined) entry.ipAddress = 'Not available';
+      if (entry.userAgent === undefined) entry.userAgent = '';
+      if (entry.browserId === undefined) entry.browserId = 'Not available';
+      if (entry.sessionIdHash === undefined) {
+        entry.sessionIdHash = 'Not available';
+      }
+      if (entry.location === undefined) entry.location = 'Location not known';
+      entry.actorId = String(entry.actorId || '');
+      entry.actorEmail = String(entry.actorEmail || '');
+      entry.actorRole = String(entry.actorRole || '');
+      entry.action = String(entry.action || '').trim();
+      entry.details = String(entry.details || '').trim();
+      entry.ipAddress = String(entry.ipAddress || '');
+      entry.userAgent = String(entry.userAgent || '').slice(0, 500);
+      entry.browserId = String(entry.browserId || 'Not available').slice(0, 64);
+      entry.sessionIdHash = String(
+        entry.sessionIdHash || 'Not available'
+      ).slice(0, 64);
+      entry.location = String(
+        entry.location || 'Location not known'
+      ).slice(0, 160);
+      entry.metadata = entry.metadata || {};
+    }
+    await ElectionAuditChain.init();
+    const electionIds = [...new Set(docs.map((entry) => String(entry.electionId)))];
+    for (const electionId of electionIds) {
+      try {
+        await ElectionAuditChain.updateOne(
+          { _id: electionId },
+          {
+            $setOnInsert: {
+              sequence: 0,
+              latestHash: GENESIS_AUDIT_HASH,
+            },
+          },
+          { upsert: true }
+        );
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+        if (!(await ElectionAuditChain.exists({ _id: electionId }))) throw error;
+      }
+    }
+
+    const append = async (session) => {
+      for (const entry of docs) {
+        const electionId = entry.electionId;
+        if (!electionId) {
+          throw new Error('Election audit entries require an election id.');
+        }
+
+        const chain = await ElectionAuditChain.findOneAndUpdate(
+          { _id: electionId },
+          {
+            $inc: { sequence: 1 },
+          },
+          { new: true, session }
+        );
+        if (!chain) {
+          throw new Error('Unable to allocate an election audit sequence.');
+        }
+        const createdAt = entry.createdAt ? new Date(entry.createdAt) : new Date();
+        entry.createdAt = createdAt;
+        entry.updatedAt = entry.updatedAt || createdAt;
+        entry.chainSequence = chain.sequence;
+        entry.previousHash = chain.latestHash || GENESIS_AUDIT_HASH;
+        entry.entryHash = calculateAuditEntryHash(entry);
+
+        await ElectionAuditChain.updateOne(
+          { _id: electionId, sequence: chain.sequence },
+          { $set: { latestHash: entry.entryHash } },
+          { session }
+        );
+      }
+
+      return persist(docs, { ...options, session });
+    };
+
+    if (options.session) return append(options.session);
+
+    const session = await mongoose.startSession();
+    try {
+      let result;
+      await session.withTransaction(async () => {
+        result = await append(session);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  ElectionAuditLog.create = async function createChainedAuditEntries(
+    documents,
+    options
+  ) {
+    const isArray = Array.isArray(documents);
+    const entries = isArray ? documents : [documents];
+    return persistChained(
+      entries,
+      (docs, transactionOptions) =>
+        originalCreate(isArray ? docs : docs[0], transactionOptions),
+      options
+    );
+  };
+
+  ElectionAuditLog.insertMany = async function insertChainedAuditEntries(
+    documents,
+    options
+  ) {
+    return persistChained(
+      documents,
+      (docs, transactionOptions) => originalInsertMany(docs, transactionOptions),
+      options
+    );
+  };
+
+  Object.defineProperty(ElectionAuditLog, auditCreateWrapped, { value: true });
+}
+
+export default ElectionAuditLog;

@@ -1,6 +1,7 @@
 // middleware.js
 export const runtime = 'nodejs';
 
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { auth } from './app/auth';
 import {
@@ -13,8 +14,22 @@ import {
   getRoleHome,
 } from './lib/roleRedirect';
 
+function attachBrowserCookie(response, browserId) {
+  response.cookies.set('nimbly_browser_id', browserId, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 365,
+  });
+  return response;
+}
+
 export async function middleware(req) {
   const path = req.nextUrl.pathname;
+  let browserId = req.cookies.get('nimbly_browser_id')?.value || '';
+  if (!/^[0-9a-f-]{36}$/i.test(browserId)) browserId = randomUUID();
+  req.cookies.set('nimbly_browser_id', browserId);
   const session = await auth();
 
   if (path.startsWith('/api/') && shouldAuditApiRequest(req)) {
@@ -22,12 +37,15 @@ export async function middleware(req) {
       await recordApiMutation(req, session?.user);
     } catch (error) {
       console.error('Unable to write the API action audit record:', error);
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'The action was not processed because its audit record could not be saved. Please retry.',
-        },
-        { status: 503, headers: { 'Retry-After': '5' } }
+      return attachBrowserCookie(
+        NextResponse.json(
+          {
+            success: false,
+            message: 'The action was not processed because its audit record could not be saved. Please retry.',
+          },
+          { status: 503, headers: { 'Retry-After': '5' } }
+        ),
+        browserId
       );
     }
   }
@@ -47,7 +65,7 @@ export async function middleware(req) {
     path.startsWith('/organizer/register') ||
     path.startsWith('/api/auth')
   ) {
-    return NextResponse.next();
+    return attachBrowserCookie(NextResponse.next(), browserId);
   }
 
   // Protected routes
@@ -61,8 +79,11 @@ export async function middleware(req) {
   ) {
     if (session?.user) {
       if (String(session.user.status || '').toLowerCase() === 'suspended') {
-        return NextResponse.redirect(
-          new URL(`/login?next=${encodeURIComponent(path)}`, req.url)
+        return attachBrowserCookie(
+          NextResponse.redirect(
+            new URL(`/login?next=${encodeURIComponent(path)}`, req.url)
+          ),
+          browserId
         );
       }
 
@@ -70,31 +91,40 @@ export async function middleware(req) {
         path === '/elections' &&
         ['admin', 'superadmin'].includes(session.user.role)
       ) {
-        return NextResponse.redirect(
-          new URL(getElectionDestination(session.user.role), req.url)
+        return attachBrowserCookie(
+          NextResponse.redirect(
+            new URL(getElectionDestination(session.user.role), req.url)
+          ),
+          browserId
         );
       }
 
       const role = session.user.role;
       if (canAccessPath(role, path)) {
-        return NextResponse.next();
+        return attachBrowserCookie(NextResponse.next(), browserId);
       }
 
-      return NextResponse.redirect(new URL(getRoleHome(role), req.url));
+      return attachBrowserCookie(
+        NextResponse.redirect(new URL(getRoleHome(role), req.url)),
+        browserId
+      );
     }
 
     console.log('❌ No session, redirecting to login');
-    return NextResponse.redirect(
-      new URL(`/login?next=${encodeURIComponent(path)}`, req.url)
+    return attachBrowserCookie(
+      NextResponse.redirect(
+        new URL(`/login?next=${encodeURIComponent(path)}`, req.url)
+      ),
+      browserId
     );
   }
 
   // If authenticated user is accessing public route, allow.
   if (session) {
-    return NextResponse.next();
+    return attachBrowserCookie(NextResponse.next(), browserId);
   }
 
-  return NextResponse.next();
+  return attachBrowserCookie(NextResponse.next(), browserId);
 }
 
 export const config = {

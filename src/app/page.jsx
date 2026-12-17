@@ -478,6 +478,12 @@ export default function HomePage() {
                 >
                   List Your Event
                 </Link>
+                <Link
+                  href="/nimblykit"
+                  className="inline-flex items-center rounded-lg border border-primary/40 bg-primary/10 px-5 py-3 text-sm font-semibold text-primary transition hover:bg-primary/15"
+                >
+                  For Elections, Go To NimblyKit →
+                </Link>
               </div>
             </div>
 
