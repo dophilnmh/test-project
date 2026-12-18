@@ -1,9 +1,9 @@
 import mongoose from 'mongoose';
-import ElectionAuditChain from '@/app/models/ElectionAuditChain';
+import ElectionAuditChain from './ElectionAuditChain.js';
 import {
   calculateAuditEntryHash,
   GENESIS_AUDIT_HASH,
-} from '@/lib/electionAuditChain';
+} from '../../lib/electionAuditChain.js';
 
 const { Schema } = mongoose;
 export { calculateAuditEntryHash, GENESIS_AUDIT_HASH };
@@ -177,8 +177,10 @@ if (!ElectionAuditLog[auditCreateWrapped]) {
     const entries = isArray ? documents : [documents];
     return persistChained(
       entries,
-      (docs, transactionOptions) =>
-        originalCreate(isArray ? docs : docs[0], transactionOptions),
+      async (docs, transactionOptions) => {
+        const created = await originalCreate(docs, transactionOptions);
+        return isArray ? created : created[0];
+      },
       options
     );
   };

@@ -41,7 +41,11 @@ const LoginForm = () => {
 
       if (result?.error) {
         console.log('❌ VERCEL: Login error:', result.error);
-        setError('Invalid email or password');
+        setError(
+          result.error === 'CredentialsSignin'
+            ? 'Invalid email or password'
+            : 'Unable to sign in due to a server error. Please try again or contact support.'
+        );
         setIsLoading(false);
         return;
       }
