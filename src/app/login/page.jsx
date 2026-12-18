@@ -37,6 +37,11 @@ const LoginForm = () => {
       });
 
       if (result?.error) {
+        console.error('Login failed:', {
+          error: result.error,
+          code: result.code,
+          status: result.status,
+        });
         toast.error(getLoginErrorMessage(result.error, result.code));
         setIsLoading(false);
         return;
@@ -44,6 +49,7 @@ const LoginForm = () => {
 
       const authenticatedSession = await getSession();
       if (!authenticatedSession?.user) {
+        console.error('Login failed: no authenticated session was returned.');
         toast.error(getLoginErrorMessage('server_error'));
         setIsLoading(false);
         return;
