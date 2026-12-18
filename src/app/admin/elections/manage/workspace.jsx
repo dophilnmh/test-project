@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { Navbar } from '@/components/layout/Navbar';
 import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
 import BranchObserverDashboard from '@/components/organizer/BranchObserverDashboard';
@@ -197,9 +198,19 @@ export default function ElectionWorkspace({
     setEditingId('');
   };
 
+  const reportError = (message) => {
+    setError(message);
+    toast.error(message);
+  };
+  const reportSuccess = (message, warning = false) => {
+    setFeedback(message);
+    if (warning) toast.warning(message);
+    else toast.success(message);
+  };
+
   const saveElection = async () => {
     if (duplicatePosts.length) {
-      setError(duplicatePostsMessage(duplicatePosts));
+      reportError(duplicatePostsMessage(duplicatePosts));
       return;
     }
     setSaving(true);
@@ -227,11 +238,11 @@ export default function ElectionWorkspace({
           emailSent: data.emailSent,
         });
       }
-      setFeedback(data.message || 'Election setup saved.');
+      reportSuccess(data.message || 'Election setup saved.', data.emailSent === false);
       resetForm();
       await loadElections();
     } catch (saveError) {
-      setError(saveError.message || 'Unable to save election.');
+      reportError(saveError.message || 'Unable to save election.');
     } finally {
       setSaving(false);
     }
@@ -246,10 +257,10 @@ export default function ElectionWorkspace({
         method: 'POST',
       });
       const data = await readResponse(response);
-      setFeedback(data.message);
+      reportSuccess(data.message || 'Election submitted.');
       await loadElections();
     } catch (submitError) {
-      setError(submitError.message || 'Unable to submit election.');
+      reportError(submitError.message || 'Unable to submit election.');
     } finally {
       setBusyId('');
     }
@@ -268,10 +279,10 @@ export default function ElectionWorkspace({
         ...previous,
         [electionId]: data.activationCode,
       }));
-      setFeedback(data.message);
+      reportSuccess(data.message || 'Election approved.', data.emailSent === false);
       await loadElections();
     } catch (approvalError) {
-      setError(approvalError.message || 'Unable to approve election.');
+      reportError(approvalError.message || 'Unable to approve election.');
     } finally {
       setBusyId('');
     }
@@ -293,10 +304,10 @@ export default function ElectionWorkspace({
         body: JSON.stringify({ rejectionReason }),
       });
       const data = await readResponse(response);
-      setFeedback(data.message);
+      reportSuccess(data.message || 'Election returned for changes.');
       await loadElections();
     } catch (rejectionError) {
-      setError(rejectionError.message || 'Unable to return election for changes.');
+      reportError(rejectionError.message || 'Unable to return election for changes.');
     } finally {
       setBusyId('');
     }

@@ -153,6 +153,16 @@ export default function AdminUsersPage() {
     setSelectedUserIds([]);
   }, [page, pageSize, search, roleFilter, statusFilter, loginFilter]);
 
+  const reportMutationError = (message) => {
+    setError(message);
+    toast.error(message);
+  };
+  const reportMutationSuccess = (message, warning = false) => {
+    setFeedback(message);
+    if (warning) toast.warning(message);
+    else toast.success(message);
+  };
+
   const createUser = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -166,20 +176,21 @@ export default function AdminUsersPage() {
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        setError(data.message || 'Unable to create user');
+        reportMutationError(data.message || 'Unable to create user');
         return;
       }
-      setFeedback(
+      reportMutationSuccess(
         data.mailSent === false
           ? 'User created, but the account notification email could not be sent.'
-          : data.message || 'User created successfully.'
+          : data.message || 'User created successfully.',
+        data.mailSent === false
       );
       setForm(initialForm);
       setCreateDialogOpen(false);
       setPage(1);
       await loadUsers(1);
     } catch {
-      setError('Unable to create user.');
+      reportMutationError('Unable to create user.');
     } finally {
       setSaving(false);
     }
@@ -240,14 +251,14 @@ export default function AdminUsersPage() {
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        setError(data.message || 'Unable to update user.');
+        reportMutationError(data.message || 'Unable to update user.');
         return;
       }
-      setFeedback(data.message || 'User updated successfully.');
+      reportMutationSuccess(data.message || 'User updated successfully.');
       setEditingUser(null);
       await loadUsers(page);
     } catch {
-      setError('Unable to update user.');
+      reportMutationError('Unable to update user.');
     } finally {
       setActingId('');
     }
@@ -274,14 +285,14 @@ export default function AdminUsersPage() {
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        setError(data.message || 'Unable to send deletion OTP.');
+        reportMutationError(data.message || 'Unable to send deletion OTP.');
         return;
       }
       setDeleteCodeSent(true);
       setDeleteCode('');
-      setFeedback(data.message || 'Deletion OTP sent to your superadmin email.');
+      reportMutationSuccess(data.message || 'Deletion OTP sent to your superadmin email.');
     } catch {
-      setError('Unable to send deletion OTP.');
+      reportMutationError('Unable to send deletion OTP.');
     } finally {
       setSendingDeleteOtp(false);
     }
@@ -303,13 +314,14 @@ export default function AdminUsersPage() {
       });
       const data = await response.json();
       if (!response.ok || !data.success) {
-        setError(data.message || 'Unable to delete user.');
+        reportMutationError(data.message || 'Unable to delete user.');
         return;
       }
-      setFeedback(
+      reportMutationSuccess(
         [data.message || 'User deleted successfully.', data.auditLogWarning]
           .filter(Boolean)
-          .join(' ')
+          .join(' '),
+        Boolean(data.auditLogWarning)
       );
       setDeleteTargets([]);
       setSelectedUserIds([]);
@@ -317,7 +329,7 @@ export default function AdminUsersPage() {
       setDeleteCodeSent(false);
       await loadUsers(page);
     } catch {
-      setError('Unable to delete user.');
+      reportMutationError('Unable to delete user.');
     } finally {
       setConfirmingDelete(false);
     }

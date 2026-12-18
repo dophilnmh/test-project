@@ -2,6 +2,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { SessionProvider } from 'next-auth/react';
 import { FloatingWhatsAppButton } from '@/components/layout/FloatingWhatsAppButton';
+import { ToastContainer } from 'react-toastify';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -60,6 +61,23 @@ export default function RootLayout({ children }) {
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <SessionProvider>
+          <ToastContainer
+            position="top-right"
+            autoClose={6000}
+            newestOnTop
+            pauseOnFocusLoss
+            pauseOnHover
+            toastClassName="app-toast"
+            theme="dark"
+            style={{ zIndex: 10000 }}
+            toastStyle={{
+              background: '#0f1b3a',
+              color: '#ffffff',
+              border: '1px solid #33476e',
+              borderRadius: '0.875rem',
+              boxShadow: '0 16px 40px rgb(0 0 0 / 35%)',
+            }}
+          />
           {children}
           <FloatingWhatsAppButton />
         </SessionProvider>

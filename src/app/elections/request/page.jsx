@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardList, Mail, ShieldCheck } from 'lucide-react';
+import { toast } from 'react-toastify';
 import { Layout } from '@/components/layout/Layout';
 import { priceElectionPackage } from '@/lib/electionPackages';
 
@@ -172,6 +173,7 @@ export default function ElectionRequestPage() {
       if (!response.ok || !data.success) {
         if (data.fieldErrors && Object.keys(data.fieldErrors).length) {
           setFieldErrors(data.fieldErrors);
+          toast.error(data.message || 'Please correct the highlighted fields.');
           return;
         }
         throw new Error(data.message || 'Unable to submit election request.');
@@ -184,8 +186,15 @@ export default function ElectionRequestPage() {
         })
       );
       setRequest({ ...data.request, message: data.message });
+      if (data.request.emailSent === false) {
+        toast.warning(data.message || 'Request submitted, but the confirmation email could not be delivered.');
+      } else {
+        toast.success(data.message || 'Election request submitted.');
+      }
     } catch (submitError) {
-      setError(submitError.message || 'Unable to submit election request.');
+      const message = submitError.message || 'Unable to submit election request.';
+      setError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
     }
