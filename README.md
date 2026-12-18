@@ -78,6 +78,9 @@ Use strong, unique values for authentication secrets. For production, store
 credentials in the hosting provider's secret manager and configure the public
 application URL and callback URLs to match the deployed domain.
 
+The login page reports whether an account is missing, locked, or suspended.
+This helps users troubleshoot, but also allows account enumeration.
+
 > [!IMPORTANT]
 > If credentials were previously committed or shared, rotate the MongoDB,
 > authentication, payment, Cloudinary, email, and SMS secrets before deploying.

@@ -4,12 +4,14 @@ import { getSession, signIn } from 'next-auth/react';
 import { Suspense, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useSearchParams } from 'next/navigation';
-import { Mail, Lock, Eye, EyeOff, LogIn, AlertCircle } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, LogIn } from 'lucide-react';
+import { toast, ToastContainer } from 'react-toastify';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import Link from 'next/link';
 import { getRoleHome } from '@/lib/roleRedirect';
+import { getLoginErrorMessage } from '@/lib/loginErrors';
 
 const LoginForm = () => {
   const searchParams = useSearchParams();
@@ -20,39 +22,32 @@ const LoginForm = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
 
   async function handleSubmit(e) {
     e.preventDefault();
 
-    setError('');
+    toast.dismiss();
     setIsLoading(true);
 
     try {
-      console.log('🔐 VERCEL: Attempting login for:', email);
-
       const result = await signIn('credentials', {
         email,
         password,
         redirect: false,
       });
 
-      console.log('📋 VERCEL: SignIn result:', result);
-
       if (result?.error) {
-        console.log('❌ VERCEL: Login error:', result.error);
-        setError(
-          result.error === 'CredentialsSignin'
-            ? 'Invalid email or password'
-            : 'Unable to sign in due to a server error. Please try again or contact support.'
-        );
+        toast.error(getLoginErrorMessage(result.error, result.code));
         setIsLoading(false);
         return;
       }
 
-      console.log('✅ VERCEL: Login successful');
-
       const authenticatedSession = await getSession();
+      if (!authenticatedSession?.user) {
+        toast.error(getLoginErrorMessage('server_error'));
+        setIsLoading(false);
+        return;
+      }
       const role = authenticatedSession?.user?.role;
       const nextPath = searchParams.get('next');
       const destination =
@@ -68,7 +63,7 @@ const LoginForm = () => {
       window.location.replace(destination);
     } catch (err) {
       console.error('💥 VERCEL: Login crash:', err);
-      setError('Server error. Please try again.');
+      toast.error(getLoginErrorMessage('server_error'));
       setIsLoading(false);
     }
   }
@@ -76,6 +71,7 @@ const LoginForm = () => {
   // Rest of your component remains the same...
   return (
     <div className="min-h-screen flex items-center justify-center from-background via-background to-secondary/20 px-4">
+      <ToastContainer />
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -101,19 +97,6 @@ const LoginForm = () => {
 
         {/* Login Form */}
         <div className="card-premium p-8">
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg"
-            >
-              <div className="flex items-center gap-2 text-destructive">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <p className="text-sm font-medium">{error}</p>
-              </div>
-            </motion.div>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Account Identifier */}
             <div className="space-y-2">
@@ -150,10 +133,7 @@ const LoginForm = () => {
                   type={showPassword ? 'text' : 'password'}
                   placeholder="Enter your password"
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (error) setError('');
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="pl-10 pr-10 bg-secondary border-border"
                   required
                 />

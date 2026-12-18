@@ -1,4 +1,4 @@
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 
@@ -11,6 +11,13 @@ import { getRequestMetadata, writeActivity } from '@/lib/activityLog';
 import { getLoginLocation } from '@/lib/loginLocation';
 
 const SESSION_MAX_AGE = 30 * 60;
+
+class LoginFailure extends CredentialsSignin {
+  constructor(code) {
+    super();
+    this.code = code;
+  }
+}
 
 async function auditElectionAuthentication(
   account,
@@ -121,7 +128,7 @@ export const { auth, handlers } = NextAuth({
 
       async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) {
-          return null;
+          throw new LoginFailure('missing_credentials');
         }
 
         await connect();
@@ -145,7 +152,7 @@ export const { auth, handlers } = NextAuth({
               'account_locked',
               request
             );
-            return null;
+            throw new LoginFailure('account_locked');
           }
 
           const isValid = await bcrypt.compare(
@@ -175,7 +182,9 @@ export const { auth, handlers } = NextAuth({
               'invalid_password',
               request
             );
-            return null;
+            throw new LoginFailure(
+              failedLoginAttempts >= 5 ? 'account_locked' : 'invalid_password'
+            );
           }
 
           if (String(user.status || '').toLowerCase() === 'suspended') {
@@ -186,7 +195,7 @@ export const { auth, handlers } = NextAuth({
               'account_suspended',
               request
             );
-            return null;
+            throw new LoginFailure('account_suspended');
           }
 
           await User.updateOne(
@@ -241,7 +250,7 @@ export const { auth, handlers } = NextAuth({
             metadata: { reason: 'account_not_found' },
             outcome: 'failed',
           });
-          return null;
+          throw new LoginFailure('account_not_found');
         }
         if (String(organizer.status || '').toLowerCase() === 'suspended') {
           await auditElectionAuthentication(
@@ -251,7 +260,7 @@ export const { auth, handlers } = NextAuth({
             'account_suspended',
             request
           );
-          return null;
+          throw new LoginFailure('account_suspended');
         }
 
         const organizerValid = await bcrypt.compare(
@@ -267,7 +276,7 @@ export const { auth, handlers } = NextAuth({
             'invalid_password',
             request
           );
-          return null;
+          throw new LoginFailure('invalid_password');
         }
 
         await auditElectionAuthentication(
