@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardList, Mail, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Layout } from '@/components/layout/Layout';
 import { priceElectionPackage } from '@/lib/electionPackages';
+import { formatEastAfricaDateTime, parseDateTime } from '@/lib/dateTime';
 
 const INITIAL_FORM = {
   electionName: '',
@@ -151,13 +152,13 @@ export default function ElectionRequestPage() {
         body: JSON.stringify({
           ...form,
           electionDate: form.electionStartAt
-            ? new Date(form.electionStartAt).toISOString()
+            ? parseDateTime(form.electionStartAt).toISOString()
             : '',
           electionStartAt: form.electionStartAt
-            ? new Date(form.electionStartAt).toISOString()
+            ? parseDateTime(form.electionStartAt).toISOString()
             : '',
           electionEndAt: form.electionEndAt
-            ? new Date(form.electionEndAt).toISOString()
+            ? parseDateTime(form.electionEndAt).toISOString()
             : '',
           expectedCandidateCount: Number(form.expectedCandidateCount),
           expectedVoterCount: Number(form.expectedVoterCount),
@@ -243,10 +244,10 @@ export default function ElectionRequestPage() {
                   Election schedule
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Starts: {new Date(form.electionStartAt).toLocaleString()}
+                  Starts: {formatEastAfricaDateTime(form.electionStartAt)}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Ends: {new Date(form.electionEndAt).toLocaleString()}
+                  Ends: {formatEastAfricaDateTime(form.electionEndAt)}
                 </p>
               </section>
 
@@ -403,11 +404,11 @@ export default function ElectionRequestPage() {
                   </select>
                   {fieldError('electionCategory')}
                 </label>
-                <label className="block text-sm font-medium">Start date and time
+                <label className="block text-sm font-medium">Start date and time (EAT, UTC+3)
                   <input {...fieldAttributes('electionStartAt')} required type="datetime-local" value={form.electionStartAt} onChange={(event) => setField('electionStartAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
                   {fieldError('electionStartAt')}
                 </label>
-                <label className="block text-sm font-medium">End date and time
+                <label className="block text-sm font-medium">End date and time (EAT, UTC+3)
                   <input {...fieldAttributes('electionEndAt')} required type="datetime-local" min={form.electionStartAt || undefined} value={form.electionEndAt} onChange={(event) => setField('electionEndAt', event.target.value)} className="mt-1.5 w-full rounded-xl border border-input bg-background px-3 py-2.5 font-normal outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15" />
                   {fieldError('electionEndAt')}
                 </label>

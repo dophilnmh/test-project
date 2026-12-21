@@ -9,6 +9,7 @@ import {
   canApplyElectionEndTimeAdjustment,
   isElectionEnded,
 } from '@/lib/electionEndTime';
+import { formatEastAfricaDateTime, parseDateTime, toEastAfricaDateTimeLocal } from '@/lib/dateTime';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -28,14 +29,6 @@ function money(amount, currency = 'KES') {
     currency,
     maximumFractionDigits: 0,
   }).format(Number(amount || 0));
-}
-
-function toLocalDateTime(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
 }
 
 async function readJson(response) {
@@ -197,14 +190,14 @@ export default function ElectionAdminPage() {
         window.prompt('Enter the reason for rejecting this end-time adjustment:') || '';
       if (!reviewNote.trim()) return;
     } else {
-      const newEndAt = new Date(adjustedEndAt);
-      if (Number.isNaN(newEndAt.getTime())) {
+      const newEndAt = parseDateTime(adjustedEndAt);
+      if (!newEndAt) {
         setError('Choose a valid new election end date and time.');
         return;
       }
       if (
         !window.confirm(
-          `Approve "${election.electionName}" with a new end date and time of ${newEndAt.toLocaleString()}?`
+          `Approve "${election.electionName}" with a new end date and time of ${formatEastAfricaDateTime(newEndAt)}?`
         )
       ) {
         return;
@@ -265,7 +258,7 @@ export default function ElectionAdminPage() {
             action,
             reviewNote,
             ...(action === 'approve'
-              ? { adjustedEndAt: new Date(adjustedEndAt).toISOString() }
+              ? { adjustedEndAt: parseDateTime(adjustedEndAt).toISOString() }
               : {}),
           }),
         })
@@ -381,7 +374,7 @@ export default function ElectionAdminPage() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <h3 className="text-lg font-semibold">{election.electionName}</h3>
-                    <p className="text-sm text-muted-foreground">{election.cooperativeName} · {election.electionCategory} · {new Date(election.electionStartAt || election.electionDate).toLocaleString()} – {election.electionEndAt ? new Date(election.electionEndAt).toLocaleString() : 'End time not set'}</p>
+                    <p className="text-sm text-muted-foreground">{election.cooperativeName} · {election.electionCategory} · {formatEastAfricaDateTime(election.electionStartAt || election.electionDate)} – {election.electionEndAt ? formatEastAfricaDateTime(election.electionEndAt) : 'End time not set'}</p>
                     <p className="mt-2 text-sm">Organizer: {election.organizerName} · {election.electionSuperAdminEmail} · {election.organizerPhone}</p>
                     <p className="text-sm">Organization: {election.organizerOrganization || election.cooperativeName}</p>
                     <p className="text-sm">Package: {election.packageSnapshot?.name} · {money(election.packageSnapshot?.amount, election.packageSnapshot?.currency)}</p>
@@ -484,11 +477,11 @@ export default function ElectionAdminPage() {
                   adjustment.requestedAt || adjustment.createdAt;
                 const selectedEndAt =
                   reviewEndAt[adjustment._id] ??
-                  toLocalDateTime(adjustment.requestedEndAt);
-                const proposedEndAt = new Date(selectedEndAt);
+                  toEastAfricaDateTimeLocal(adjustment.requestedEndAt);
+                const proposedEndAt = parseDateTime(selectedEndAt);
                 const eligibleForApproval =
                   adjustment.status === 'pending' &&
-                  !Number.isNaN(proposedEndAt.getTime()) &&
+                  proposedEndAt &&
                   canApplyElectionEndTimeAdjustment(
                     election,
                     proposedEndAt
@@ -521,12 +514,12 @@ export default function ElectionAdminPage() {
                         </p>
                         <p className="mt-2 text-sm">{adjustment.details}</p>
                         <p className="mt-1 text-sm">
-                          Original end: {new Date(
+                          Original end: {formatEastAfricaDateTime(
                             adjustment.originalEndAt || election.electionEndAt
-                          ).toLocaleString()}
-                          {' · '}Requested end: {new Date(adjustment.requestedEndAt).toLocaleString()}
+                          )}
+                          {' · '}Requested end: {formatEastAfricaDateTime(adjustment.requestedEndAt)}
                           {adjustment.approvedEndAt
-                            ? ` · Approved end: ${new Date(adjustment.approvedEndAt).toLocaleString()}`
+                            ? ` · Approved end: ${formatEastAfricaDateTime(adjustment.approvedEndAt)}`
                             : ''}
                         </p>
                         {adjustment.reviewedAt ? (
@@ -538,11 +531,11 @@ export default function ElectionAdminPage() {
                         ) : null}
                         {adjustment.status === 'pending' ? (
                           <label className="mt-3 block max-w-sm text-sm">
-                            Final end date and time if approved
+                            Final end date and time if approved (EAT, UTC+3)
                             <input
                               type="datetime-local"
                               required
-                              min={toLocalDateTime(new Date())}
+                              min={toEastAfricaDateTimeLocal(new Date())}
                               value={selectedEndAt}
                               onChange={(event) =>
                                 setReviewEndAt((current) => ({

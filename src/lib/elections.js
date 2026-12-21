@@ -1,3 +1,5 @@
+import { parseDateTime } from './dateTime.js';
+
 export const normalizeEmail = (value) =>
   String(value || '')
     .trim()
@@ -109,23 +111,23 @@ export const canViewElection = (user, election) => {
 export function normalizeElectionPayload(body, requireComplete = false) {
   const electionName = String(body?.electionName || '').trim();
   const cooperativeName = String(body?.cooperativeName || '').trim();
-  const electionDate = new Date(body?.electionDate);
+  const electionDate = parseDateTime(body?.electionDate);
   const electionSuperAdminEmail = normalizeEmail(
     body?.electionSuperAdminEmail
   );
   const hasElectionStartAt = Boolean(body?.electionStartAt);
   const hasElectionEndAt = Boolean(body?.electionEndAt);
   const electionStartAt = hasElectionStartAt
-    ? new Date(body.electionStartAt)
+    ? parseDateTime(body.electionStartAt)
     : null;
   const electionEndAt = hasElectionEndAt
-    ? new Date(body.electionEndAt)
+    ? parseDateTime(body.electionEndAt)
     : null;
 
   if (!electionName || !cooperativeName || !body?.electionDate) {
     return { error: 'Election name, cooperative name, and date are required.' };
   }
-  if (Number.isNaN(electionDate.getTime())) {
+  if (!electionDate) {
     return { error: 'Enter a valid election date.' };
   }
   if (hasElectionStartAt !== hasElectionEndAt) {
@@ -133,8 +135,8 @@ export function normalizeElectionPayload(body, requireComplete = false) {
   }
   if (
     hasElectionStartAt &&
-    (Number.isNaN(electionStartAt.getTime()) ||
-      Number.isNaN(electionEndAt.getTime()) ||
+    (!electionStartAt ||
+      !electionEndAt ||
       electionEndAt <= electionStartAt)
   ) {
     return { error: 'Election end date/time must be after its start date/time.' };

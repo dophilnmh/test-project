@@ -17,6 +17,7 @@ import {
 import { calculateElectionResults } from '@/lib/electionResults';
 import { safeFileName } from '@/lib/electionWorkbookExports';
 import { addPdfBranding } from '@/lib/pdfBranding';
+import { formatEastAfricaDate } from '@/lib/dateTime';
 
 async function loadClosedElection(id) {
   const election = await Election.findById(id)
@@ -53,7 +54,7 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
   pdf.text('OFFICIAL RESULTS REPORT', margin, 218);
   pdf.setFontSize(11);
   pdf.text(
-    `Election date: ${new Date(election.electionDate).toLocaleDateString()}`,
+    `Election date: ${formatEastAfricaDate(election.electionDate)}`,
     margin,
     260
   );

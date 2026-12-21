@@ -16,6 +16,7 @@ import {
   duplicatePostsMessage,
   findDuplicatePostNames,
 } from '@/lib/elections';
+import { parseDateTime, toEastAfricaDateTimeLocal } from '@/lib/dateTime';
 
 const EMPTY_FORM = {
   electionName: '',
@@ -32,23 +33,14 @@ const EMPTY_FORM = {
 };
 
 function toForm(election) {
-  const toLocalDateTime = (value) => {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  };
-
   return {
     electionName: election.electionName || '',
     cooperativeName: election.cooperativeName || '',
     electionDate: election.electionDate
-      ? new Date(election.electionDate).toISOString().slice(0, 10)
+      ? toEastAfricaDateTimeLocal(election.electionDate).slice(0, 10)
       : '',
-    electionStartAt: toLocalDateTime(election.electionStartAt),
-    electionEndAt: toLocalDateTime(election.electionEndAt),
+    electionStartAt: toEastAfricaDateTimeLocal(election.electionStartAt),
+    electionEndAt: toEastAfricaDateTimeLocal(election.electionEndAt),
     electionSuperAdminName: '',
     electionSuperAdminEmail: election.electionSuperAdminEmail || '',
     electionSuperAdminUsername: '',
@@ -77,10 +69,10 @@ function toPayload(form) {
     cooperativeName: form.cooperativeName,
     electionDate: form.electionDate,
     electionStartAt: form.electionStartAt
-      ? new Date(form.electionStartAt).toISOString()
+      ? parseDateTime(form.electionStartAt).toISOString()
       : '',
     electionEndAt: form.electionEndAt
-      ? new Date(form.electionEndAt).toISOString()
+      ? parseDateTime(form.electionEndAt).toISOString()
       : '',
     electionSuperAdminName: form.electionSuperAdminName,
     electionSuperAdminEmail: form.electionSuperAdminEmail,
@@ -571,7 +563,7 @@ export default function ElectionWorkspace({
                     />
                   </label>
                   <label className="text-sm font-medium">
-                    Election start date and time
+                    Election start date and time (EAT, UTC+3)
                     <input
                       type="datetime-local"
                       value={form.electionStartAt}
@@ -584,7 +576,7 @@ export default function ElectionWorkspace({
                     />
                   </label>
                   <label className="text-sm font-medium">
-                    Election end date and time
+                    Election end date and time (EAT, UTC+3)
                     <input
                       type="datetime-local"
                       min={form.electionStartAt || undefined}

@@ -23,6 +23,9 @@ Election managers can use `/elections/dashboard` to see participation and
 candidate application summaries for their accessible elections. The election
 workspace groups controls, voters, candidates, and reports into tabs; results
 remain subject to the existing close and payment requirements.
+Election schedules are entered and displayed in East Africa Time (EAT, UTC+3)
+regardless of the user's or server's timezone. Existing stored times remain
+unchanged.
 
 - Cloudinary image and media uploads
 

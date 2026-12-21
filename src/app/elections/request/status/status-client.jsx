@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Layout } from '@/components/layout/Layout';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 export default function ElectionRequestStatusPage() {
   const searchParams = useSearchParams();
@@ -77,9 +78,9 @@ export default function ElectionRequestStatusPage() {
             <div className="space-y-2 text-sm">
               <p><strong>Election:</strong> {request.electionName}</p>
               <p><strong>Status:</strong> {request.status.replaceAll('_', ' ').toUpperCase()}</p>
-              <p><strong>Starts:</strong> {new Date(request.electionStartAt || request.electionDate).toLocaleString()}</p>
+              <p><strong>Starts:</strong> {formatEastAfricaDateTime(request.electionStartAt || request.electionDate)}</p>
               {request.electionEndAt ? (
-                <p><strong>Ends:</strong> {new Date(request.electionEndAt).toLocaleString()}</p>
+                <p><strong>Ends:</strong> {formatEastAfricaDateTime(request.electionEndAt)}</p>
               ) : null}
               <p><strong>Package:</strong> {request.package?.name}</p>
               <p><strong>Agreed amount:</strong> {request.package?.currency} {Number(request.package?.amount || 0).toLocaleString()}</p>

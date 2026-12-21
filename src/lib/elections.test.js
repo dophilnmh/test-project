@@ -208,6 +208,32 @@ describe('getNextUnansweredPostIndex', () => {
       assert.equal(result.data.electionEndAt.toISOString(), payload.electionEndAt);
     });
 
+    it('interprets local election schedule inputs as East Africa Time', async () => {
+      const result = normalizeElectionPayload({
+        ...payload,
+        electionDate: '2027-01-10',
+        electionStartAt: '2027-01-10T09:00',
+        electionEndAt: '2027-01-10T17:00',
+      });
+      assert.equal(result.data.electionDate.toISOString(), '2027-01-09T21:00:00.000Z');
+      assert.equal(result.data.electionStartAt.toISOString(), '2027-01-10T06:00:00.000Z');
+      assert.equal(result.data.electionEndAt.toISOString(), '2027-01-10T14:00:00.000Z');
+
+      const election = {
+        ...result.data,
+        status: 'activated',
+        votingStatus: 'closed',
+        lifecycleStatus: 'approved',
+        save: async () => {},
+      };
+      await syncElectionSchedule(election, new Date('2027-01-10T05:59:59Z'));
+      assert.equal(election.votingStatus, 'closed');
+      await syncElectionSchedule(election, new Date('2027-01-10T06:00:00Z'));
+      assert.equal(election.votingStatus, 'open');
+      await syncElectionSchedule(election, new Date('2027-01-10T14:00:00Z'));
+      assert.equal(election.votingStatus, 'closed');
+    });
+
     it('rejects a schedule whose end is not after its start', () => {
       const result = normalizeElectionPayload({
         ...payload,

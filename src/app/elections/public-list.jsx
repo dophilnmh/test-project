@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, Vote } from 'lucide-react';
 import { Layout } from '@/components/layout/Layout';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 export default function PublicElectionList() {
   const [elections, setElections] = useState([]);
@@ -87,9 +88,7 @@ export default function PublicElectionList() {
               <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
                 <CalendarDays className="h-4 w-4 text-primary" />
                 {election.electionStartAt || election.electionDate
-                  ? new Date(
-                      election.electionStartAt || election.electionDate
-                    ).toLocaleString()
+                  ? formatEastAfricaDateTime(election.electionStartAt || election.electionDate)
                   : 'Date unavailable'}
               </p>
               <div className="mt-5 border-t border-border/70 pt-4">

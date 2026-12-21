@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
+import { formatEastAfricaDate } from '@/lib/dateTime';
 
 async function getData(response) {
   const data = await response.json();
@@ -70,7 +71,7 @@ export default function PublicElectionResults({ electionId }) {
             {results ? (
               <p className="mt-1 text-sm text-muted-foreground">
                 {results.cooperativeName} ·{' '}
-                {new Date(results.electionDate).toLocaleDateString()}
+                {formatEastAfricaDate(results.electionDate)}
               </p>
             ) : null}
           </header>

@@ -7,6 +7,7 @@ import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import { getSMSBalance, hasSMSCredits } from '@/lib/smsBalance';
 import { sendMailSafe } from '@/lib/mailer';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 import { generateNumericCode } from '@/lib/electionSecurity';
 import {
   canManageElection,
@@ -259,7 +260,7 @@ export async function POST(req, { params }) {
         return NextResponse.json(
           {
             success: false,
-            message: `Voting will open automatically at ${startAt.toLocaleString()}.`,
+            message: `Voting will open automatically at ${formatEastAfricaDateTime(startAt)}.`,
           },
           { status: 409 }
         );

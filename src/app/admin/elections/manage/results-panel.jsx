@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { formatEastAfricaDate } from '@/lib/dateTime';
 import {
   Bar,
   BarChart,
@@ -156,7 +157,7 @@ export default function ElectionResultsPanel({ elections }) {
           <span className="text-muted-foreground">
             {selectedElection.cooperativeName}
             {selectedElection.electionDate
-              ? ` · ${new Date(selectedElection.electionDate).toLocaleDateString()}`
+              ? ` · ${formatEastAfricaDate(selectedElection.electionDate)}`
               : ''}
           </span>
         </div>

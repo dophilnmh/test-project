@@ -10,6 +10,7 @@ import User from '@/app/models/User';
 import Organizer from '@/app/models/Organizer';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 import { generateTemporaryPassword } from '@/lib/electionSecurity';
 import {
   duplicatePostsMessage,
@@ -288,9 +289,9 @@ export async function POST(_, { params }) {
       text: [
         `Your election request has been approved.`,
         `Election: ${pendingElection.electionName}`,
-        `Starts: ${new Date(pendingElection.electionStartAt || pendingElection.electionDate).toLocaleString()}`,
+        `Starts: ${formatEastAfricaDateTime(pendingElection.electionStartAt || pendingElection.electionDate)}`,
         ...(pendingElection.electionEndAt
-          ? [`Ends: ${new Date(pendingElection.electionEndAt).toLocaleString()}`]
+          ? [`Ends: ${formatEastAfricaDateTime(pendingElection.electionEndAt)}`]
           : []),
         `Package: ${pendingElection.packageSnapshot?.name || 'Not specified'}`,
         `Agreed hosting amount: KES ${Number(pendingElection.packageSnapshot?.amount || 0).toLocaleString()}`,

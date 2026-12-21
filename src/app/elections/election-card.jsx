@@ -24,6 +24,7 @@ import {
   isElectionSuperAdmin,
 } from '@/lib/elections';
 import { isElectionEnded } from '@/lib/electionEndTime';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 async function getData(response) {
   const data = await response.json();
@@ -567,10 +568,10 @@ export default function ElectionCard({
       ) : (
         <div className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
           <p>
-            Starts: {new Date(election.electionStartAt || election.electionDate).toLocaleString()}
+            Starts: {formatEastAfricaDateTime(election.electionStartAt || election.electionDate)}
           </p>
           {election.electionEndAt ? (
-            <p>Ends: {new Date(election.electionEndAt).toLocaleString()}</p>
+            <p>Ends: {formatEastAfricaDateTime(election.electionEndAt)}</p>
           ) : null}
           <p>Branches: {(election.branches || []).length}</p>
           <p>Posts: {(election.posts || []).length}</p>

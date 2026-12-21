@@ -5,6 +5,7 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionPackage from '@/app/models/ElectionPackage';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import { formatEastAfricaDateTime, parseDateTime } from '@/lib/dateTime';
 import { sendMailSafe } from '@/lib/mailer';
 import {
   duplicatePostsMessage,
@@ -30,8 +31,8 @@ export async function POST(req) {
       body?.organizerOrganization || cooperativeName
     ).trim();
     const electionCategory = normalizeElectionCategory(body?.electionCategory);
-    const electionStartAt = new Date(body?.electionStartAt);
-    const electionEndAt = new Date(body?.electionEndAt);
+    const electionStartAt = parseDateTime(body?.electionStartAt);
+    const electionEndAt = parseDateTime(body?.electionEndAt);
     const candidateCount = Number(body?.expectedCandidateCount);
     const voterCount = Number(body?.expectedVoterCount);
     const expectedPostCount = Number(body?.expectedPostCount);
@@ -67,15 +68,15 @@ export async function POST(req) {
     if (!electionCategory) {
       fieldErrors.electionCategory = 'Select a valid election category.';
     }
-    if (Number.isNaN(electionStartAt.getTime())) {
+    if (!electionStartAt) {
       fieldErrors.electionStartAt = 'Enter a valid election start date and time.';
     } else if (electionStartAt.getTime() < Date.now()) {
       fieldErrors.electionStartAt = 'The election start date and time must be in the future.';
     }
-    if (Number.isNaN(electionEndAt.getTime())) {
+    if (!electionEndAt) {
       fieldErrors.electionEndAt = 'Enter a valid election end date and time.';
     } else if (
-      !Number.isNaN(electionStartAt.getTime()) &&
+      electionStartAt &&
       electionEndAt <= electionStartAt
     ) {
       fieldErrors.electionEndAt = 'The end date and time must be after the start.';
@@ -245,8 +246,8 @@ export async function POST(req) {
       text: [
         `Your election request has been received and is pending System Owner review.`,
         `Election: ${electionName}`,
-        `Starts: ${electionStartAt.toLocaleString()}`,
-        `Ends: ${electionEndAt.toLocaleString()}`,
+        `Starts: ${formatEastAfricaDateTime(electionStartAt)}`,
+        `Ends: ${formatEastAfricaDateTime(electionEndAt)}`,
         `Package: ${electionPackage.name}`,
         `Hosting price: KES ${amount.toLocaleString()}`,
         `Request reference: ${election._id}`,

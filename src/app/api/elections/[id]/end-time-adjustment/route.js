@@ -16,6 +16,7 @@ import {
 } from '@/lib/elections';
 import { syncElectionSchedule } from '@/lib/electionSchedule';
 import { sendMailSafe } from '@/lib/mailer';
+import { formatEastAfricaDateTime, parseDateTime } from '@/lib/dateTime';
 
 export async function POST(request, { params }) {
   try {
@@ -227,9 +228,7 @@ export async function PATCH(request, { params }) {
     const requestId = String(body?.requestId || '').trim();
     const action = String(body?.action || '').trim();
     const reviewNote = String(body?.reviewNote || '').trim();
-    const approvedEndAt = new Date(
-      body?.adjustedEndAt || body?.requestedEndAt || NaN
-    );
+    const approvedEndAt = parseDateTime(body?.adjustedEndAt || body?.requestedEndAt);
     if (!mongoose.Types.ObjectId.isValid(requestId)) {
       return NextResponse.json(
         { success: false, message: 'Invalid adjustment request ID.' },
@@ -414,7 +413,7 @@ export async function PATCH(request, { params }) {
       text: [
         `Your election time extension request for "${election.electionName}" was ${action === 'approve' ? 'approved' : 'declined'} by the Super Admin.`,
         action === 'approve'
-          ? `The election end date and time (UTC) is now ${approvedEndAt.toISOString()}.`
+          ? `The election end date and time is now ${formatEastAfricaDateTime(approvedEndAt)}.`
           : '',
         reviewNote ? `Super Admin note: ${reviewNote}` : '',
         `Request reason: ${adjustment.details}`,

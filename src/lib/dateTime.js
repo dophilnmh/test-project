@@ -1,4 +1,5 @@
 const NAIROBI_OFFSET = '+03:00';
+const NAIROBI_TIME_ZONE = 'Africa/Nairobi';
 
 export function parseDateTime(value) {
   if (value instanceof Date) {
@@ -23,4 +24,46 @@ export function parseDateTime(value) {
   const parsed = new Date(dateValue);
 
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function toEastAfricaDateTimeLocal(value) {
+  const date = parseDateTime(value);
+  if (!date) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: NAIROBI_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+}
+
+export function formatEastAfricaDateTime(value) {
+  const date = parseDateTime(value);
+  if (!date) return 'Date unavailable';
+  return `${new Intl.DateTimeFormat('en-GB', {
+    timeZone: NAIROBI_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(date)} EAT`;
+}
+
+export function formatEastAfricaDate(value) {
+  const date = parseDateTime(value);
+  if (!date) return 'Date unavailable';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: NAIROBI_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { canRequestElectionEndTimeAdjustment } from '@/lib/electionEndTime';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 async function readResponse(response) {
   const data = await response.json();
@@ -66,7 +67,7 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
             any schedule change; voting stays on the current schedule until approval.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Current scheduled end: {new Date(election.electionEndAt).toLocaleString()}
+            Current scheduled end: {formatEastAfricaDateTime(election.electionEndAt)}
           </p>
         </div>
         {canRequest && !pendingRequest ? (
@@ -109,9 +110,9 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
               <p className="mt-1 text-muted-foreground">
                 Requested {item.requestedDuration
                   ? `${item.requestedDuration} ${item.durationUnit || 'minutes'}`
-                  : `until ${new Date(item.requestedEndAt).toLocaleString()}`}
+                  : `until ${formatEastAfricaDateTime(item.requestedEndAt)}`}
                 {item.status === 'approved' && item.approvedEndAt
-                  ? ` · Updated end: ${new Date(item.approvedEndAt).toLocaleString()}`
+                  ? ` · Updated end: ${formatEastAfricaDateTime(item.approvedEndAt)}`
                   : ''}
               </p>
               {item.reviewNote ? (
