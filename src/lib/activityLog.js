@@ -17,6 +17,7 @@ export async function writeActivity({
   details = '',
   metadata = {},
   outcome = 'succeeded',
+  location,
 }) {
   return ActivityLog.create({
     actorId: String(user?.id || ''),
@@ -32,6 +33,7 @@ export async function writeActivity({
     metadata,
     outcome,
     ...getRequestMetadata(req),
+    ...(location === undefined ? {} : { location }),
   });
 }
 

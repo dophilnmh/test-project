@@ -10,7 +10,7 @@ import {
   generateVoterReceipt,
 } from '@/lib/electionSecurity';
 import { normalizeEmail } from '@/lib/elections';
-import { syncElectionSchedule } from '@/lib/electionSchedule';
+import { syncElectionSchedule, votingUnavailableMessage } from '@/lib/electionSchedule';
 import {
   createVoterSession,
   hashVoterSessionToken,
@@ -145,7 +145,7 @@ export async function GET(req, { params }) {
       election.votingStatus !== 'open'
     ) {
       return NextResponse.json(
-        { success: false, message: 'This election is not open for voting.' },
+        { success: false, message: votingUnavailableMessage(election) },
         { status: 409 }
       );
     }
@@ -233,7 +233,7 @@ export async function POST(req, { params }) {
       election.votingStatus !== 'open'
     ) {
       return NextResponse.json(
-        { success: false, message: 'This election is not open for voting.' },
+        { success: false, message: votingUnavailableMessage(election) },
         { status: 409 }
       );
     }

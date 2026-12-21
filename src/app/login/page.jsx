@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import Link from 'next/link';
 import { getRoleHome } from '@/lib/roleRedirect';
 import { getLoginErrorMessage } from '@/lib/loginErrors';
+import { getDeviceLocation } from '@/lib/deviceLocation';
 
 const LoginForm = () => {
   const searchParams = useSearchParams();
@@ -30,9 +31,11 @@ const LoginForm = () => {
     setIsLoading(true);
 
     try {
+      const location = await getDeviceLocation();
       const result = await signIn('credentials', {
         email,
         password,
+        ...(location || {}),
         redirect: false,
       });
 
@@ -174,6 +177,11 @@ const LoginForm = () => {
                 </span>
               )}
             </Button>
+            <p className="text-xs text-muted-foreground">
+              Your browser will ask to share your device location for the login
+              audit log. You can decline; sign-in will still work and the
+              location will be unavailable.
+            </p>
           </form>
 
           {isElectionLogin ? (

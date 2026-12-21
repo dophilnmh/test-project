@@ -109,6 +109,7 @@ export async function GET(req) {
           details: { $ifNull: ['$details', ''] },
           outcome: { $ifNull: ['$outcome', 'succeeded'] },
           ipAddress: { $ifNull: ['$ipAddress', ''] },
+          location: { $ifNull: ['$location', 'Location not known'] },
         },
       },
     ];
@@ -148,6 +149,7 @@ export async function GET(req) {
                 details: { $ifNull: ['$details', ''] },
                 outcome: { $ifNull: ['$metadata.outcome', 'succeeded'] },
                 ipAddress: { $ifNull: ['$ipAddress', ''] },
+                location: { $ifNull: ['$location', 'Location not known'] },
               },
             },
             ...searchStage,
@@ -198,6 +200,7 @@ export async function GET(req) {
                 details: { $ifNull: ['$message', ''] },
                 outcome: { $ifNull: ['$outcome', 'succeeded'] },
                 ipAddress: { $ifNull: ['$ipAddress', ''] },
+                location: { $literal: 'Location not known' },
               },
             },
             ...searchStage,

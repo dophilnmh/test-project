@@ -1,5 +1,20 @@
 export const ELECTION_IN_PROGRESS_MESSAGE =
-  'Voting is in progress. Candidate applications are no longer accepted.';
+  'Election ongoing, Cant register';
+
+export function isElectionEnded(election, now = new Date()) {
+  const { endAt } = getElectionVotingWindow(election);
+  return Boolean(
+    election?.lifecycleStatus === 'completed' ||
+      election?.closedAt ||
+      (endAt && now >= endAt)
+  );
+}
+
+export function votingUnavailableMessage(election, now = new Date()) {
+  return isElectionEnded(election, now)
+    ? 'Election ended'
+    : 'This election is not open for voting.';
+}
 
 export function getElectionVotingWindow(election) {
   const startAt = new Date(
@@ -21,7 +36,11 @@ export function getElectionVotingWindow(election) {
 export function isCandidateRegistrationClosed(election, now = new Date()) {
   const { startAt } = getElectionVotingWindow(election);
   return Boolean(
-    election?.votingStatus === 'open' || (startAt && now >= startAt)
+    election?.votingStatus === 'open' ||
+      election?.openedAt ||
+      election?.closedAt ||
+      election?.lifecycleStatus === 'completed' ||
+      (startAt && now >= startAt)
   );
 }
 

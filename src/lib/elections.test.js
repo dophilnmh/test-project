@@ -10,6 +10,7 @@ import {
   getElectionVotingWindow,
   isCandidateRegistrationClosed,
   syncElectionSchedule,
+  votingUnavailableMessage,
   votingWindowFilter,
 } from './electionSchedule.js';
 
@@ -62,6 +63,20 @@ describe('getNextUnansweredPostIndex', () => {
         ),
         false
       );
+    });
+
+    it('keeps registration closed after a manually started or ended election', () => {
+      assert.equal(isCandidateRegistrationClosed({ openedAt: new Date() }), true);
+      assert.equal(isCandidateRegistrationClosed({ lifecycleStatus: 'completed' }), true);
+      assert.equal(isCandidateRegistrationClosed({ votingStatus: 'open' }), true);
+    });
+
+    it('distinguishes an ended election from one that has not opened', () => {
+      const now = new Date('2027-01-10T10:00:00Z');
+      assert.equal(votingUnavailableMessage({ lifecycleStatus: 'completed' }, now), 'Election ended');
+      assert.equal(votingUnavailableMessage({ electionEndAt: now }, now), 'Election ended');
+      assert.equal(votingUnavailableMessage({ closedAt: now }, now), 'Election ended');
+      assert.equal(votingUnavailableMessage({ votingStatus: 'closed' }, now), 'This election is not open for voting.');
     });
 
     it('guards vote writes with the configured start and end times', () => {

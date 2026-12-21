@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navbar } from '@/components/layout/Navbar';
 import { jsPDF } from 'jspdf';
-import { Check, ChevronLeft, ChevronRight, SkipForward } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, MapPin, ShieldCheck, SkipForward } from 'lucide-react';
 import { getNextUnansweredPostIndex } from '@/lib/elections';
 
 async function responseData(response) {
@@ -34,11 +34,13 @@ export default function VoterBallot({ electionId }) {
   const [votedPostIds, setVotedPostIds] = useState([]);
   const [abstainedPostIds, setAbstainedPostIds] = useState([]);
   const [currentPostIndex, setCurrentPostIndex] = useState(0);
+  const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [receiptIssuedAt, setReceiptIssuedAt] = useState(null);
   const [loading, setLoading] = useState(false);
   const [restoringSession, setRestoringSession] = useState(true);
   const [busyPostId, setBusyPostId] = useState('');
+  const [busyCandidateId, setBusyCandidateId] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -48,6 +50,7 @@ export default function VoterBallot({ electionId }) {
     setBoothSessionEnded(false);
     setVotedPostIds(data.votedPostIds || []);
     setAbstainedPostIds(data.abstainedPostIds || []);
+    setSelectedCandidateId('');
     const firstUnansweredPostIndex = getNextUnansweredPostIndex(
       data.election?.posts,
       data.votedPostIds,
@@ -153,6 +156,7 @@ export default function VoterBallot({ electionId }) {
     const nextAbstainedPostIds = data.abstainedPostIds || [];
     setVotedPostIds(nextVotedPostIds);
     setAbstainedPostIds(nextAbstainedPostIds);
+    setSelectedCandidateId('');
     if (data.sessionEnded) setBoothSessionEnded(true);
     if (data.receiptNumber) {
       setReceiptNumber(data.receiptNumber);
@@ -173,6 +177,7 @@ export default function VoterBallot({ electionId }) {
     setElection(null);
     setVotedPostIds([]);
     setAbstainedPostIds([]);
+    setSelectedCandidateId('');
     setReceiptNumber('');
     setReceiptIssuedAt(null);
     setBoothSessionEnded(false);
@@ -199,6 +204,7 @@ export default function VoterBallot({ electionId }) {
 
   const castVote = async (post, candidateId) => {
     setBusyPostId(post.id);
+    setBusyCandidateId(candidateId);
     setError('');
     setMessage('');
     try {
@@ -225,6 +231,7 @@ export default function VoterBallot({ electionId }) {
       }
     } finally {
       setBusyPostId('');
+      setBusyCandidateId('');
     }
   };
 
@@ -259,13 +266,17 @@ export default function VoterBallot({ electionId }) {
     }
   };
 
-  const moveToPreviousPost = () =>
+  const moveToPreviousPost = () => {
+    setSelectedCandidateId('');
     setCurrentPostIndex((index) => Math.max(0, index - 1));
+  };
 
-  const moveToNextPost = () =>
+  const moveToNextPost = () => {
+    setSelectedCandidateId('');
     setCurrentPostIndex((index) =>
       Math.min((election?.posts?.length || 1) - 1, index + 1)
     );
+  };
 
   const downloadReceipt = () => {
     if (!receiptNumber || !election) return;
@@ -497,7 +508,11 @@ export default function VoterBallot({ electionId }) {
                         ) : hasSkipped ? (
                           'Skipped'
                         ) : isCurrent ? (
-                          'Active'
+                          index === getNextUnansweredPostIndex(
+                            election.posts,
+                            votedPostIds,
+                            abstainedPostIds
+                          ) ? 'Active' : 'Viewing'
                         ) : (
                           'Waiting'
                         )}
@@ -556,15 +571,21 @@ export default function VoterBallot({ electionId }) {
                 </section>
               ) : null}
 
-              {!election.posts.every(
-                (post) =>
-                  votedPostIds.includes(post.id) ||
-                  abstainedPostIds.includes(post.id)
-              ) && election.posts[currentPostIndex] ? (
+              {!boothSessionEnded && election.posts[currentPostIndex] ? (
                 (() => {
                   const post = election.posts[currentPostIndex];
                   const hasVoted = votedPostIds.includes(post.id);
                   const hasSkipped = abstainedPostIds.includes(post.id);
+                  const nextUnansweredPostIndex = getNextUnansweredPostIndex(
+                    election.posts,
+                    votedPostIds,
+                    abstainedPostIds
+                  );
+                  const isPendingPost = currentPostIndex !== nextUnansweredPostIndex;
+                  const candidateIndex = post.candidates.findIndex(
+                    (candidate) => candidate.id === selectedCandidateId
+                  );
+                  const selectedCandidate = post.candidates[candidateIndex];
                   return (
                     <article
                       className={`rounded-2xl border border-border bg-card p-5 ${
@@ -583,7 +604,9 @@ export default function VoterBallot({ electionId }) {
                             ? 'Completed'
                             : hasSkipped
                               ? 'Skipped'
-                              : 'Active post'}
+                              : isPendingPost
+                                ? 'Waiting'
+                                : 'Active post'}
                         </span>
                       </div>
 
@@ -595,12 +618,116 @@ export default function VoterBallot({ electionId }) {
                         </p>
                       ) : (
                         <>
-                          {post.candidates.length ? (
+                          {isPendingPost ? (
+                            <p className="mt-4 text-sm text-muted-foreground">
+                              Vote or skip the earlier posts before voting for this post.
+                            </p>
+                          ) : null}
+                          {selectedCandidate ? (
+                            <div className="mx-auto mt-5 max-w-md rounded-2xl border border-emerald-100 bg-slate-50 p-4 text-slate-900 shadow-xl sm:p-6">
+                              <button
+                                type="button"
+                                disabled={Boolean(busyPostId)}
+                                onClick={() => setSelectedCandidateId('')}
+                                className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-800 disabled:opacity-50"
+                              >
+                                <ChevronLeft className="h-4 w-4" />
+                                All candidates
+                              </button>
+                              <div className="mt-4 text-center">
+                                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+                                  Online voting
+                                </p>
+                                <p className="mt-2 text-sm font-bold uppercase">Position vying for:</p>
+                                <h3 className="mt-1 break-words text-2xl font-bold text-emerald-700">
+                                  {post.name}
+                                </h3>
+                                <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-600">
+                                  <ShieldCheck className="h-4 w-4" />
+                                  Your vote is secure and confidential
+                                </p>
+                              </div>
+                              <div className="mt-4 overflow-hidden rounded-xl border border-emerald-100 bg-white shadow-sm">
+                                {selectedCandidate.photoUrl ? (
+                                  <img
+                                    src={selectedCandidate.photoUrl}
+                                    alt={`${selectedCandidate.name} portrait`}
+                                    className="h-56 w-full object-cover object-top sm:h-72"
+                                  />
+                                ) : (
+                                  <div className="flex h-56 items-center justify-center bg-emerald-50 text-6xl font-bold text-emerald-700 sm:h-72">
+                                    {selectedCandidate.name.slice(0, 1).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="relative px-4 pb-4 pt-3 text-center">
+                                  {selectedCandidate.logoUrl ? (
+                                    <img
+                                      src={selectedCandidate.logoUrl}
+                                      alt={`${selectedCandidate.name} campaign logo`}
+                                      className="absolute -top-8 right-3 h-16 w-16 rounded-full border-4 border-white bg-white object-contain shadow-md"
+                                    />
+                                  ) : null}
+                                  <h4 className="break-words text-2xl font-bold text-slate-900">
+                                    {selectedCandidate.name}
+                                  </h4>
+                                  {selectedCandidate.slogan ? (
+                                    <p className="mt-2 break-words text-sm text-slate-600">
+                                      “{selectedCandidate.slogan}”
+                                    </p>
+                                  ) : null}
+                                  {selectedCandidate.branch ? (
+                                    <p className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-emerald-800">
+                                      <MapPin className="h-4 w-4" />
+                                      {selectedCandidate.branch}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </div>
+                              <p className="mt-3 text-center text-xs text-slate-600">
+                                Review your choice. Your vote is only recorded when you press the button below.
+                              </p>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyPostId) || isPendingPost}
+                                onClick={() => castVote(post, selectedCandidate.id)}
+                                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-900/20 transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Check className="h-5 w-5" />
+                                {busyCandidateId === selectedCandidate.id
+                                  ? 'Recording…'
+                                  : `Vote for ${selectedCandidate.name}`}
+                              </button>
+                              <div className="mt-3 grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={candidateIndex === 0 || Boolean(busyPostId)}
+                                  onClick={() => setSelectedCandidateId(post.candidates[candidateIndex - 1].id)}
+                                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-emerald-700 px-2 py-2 text-xs font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <ChevronLeft className="h-4 w-4" />
+                                  Previous candidate
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={candidateIndex === post.candidates.length - 1 || Boolean(busyPostId)}
+                                  onClick={() => setSelectedCandidateId(post.candidates[candidateIndex + 1].id)}
+                                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-emerald-700 px-2 py-2 text-xs font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Next candidate
+                                  <ChevronRight className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ) : post.candidates.length ? (
                             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                               {post.candidates.map((candidate) => (
-                                <article
+                                <button
                                   key={candidate.id}
-                                  className="overflow-hidden rounded-xl border border-border bg-background"
+                                  type="button"
+                                  disabled={Boolean(busyPostId)}
+                                  onClick={() => setSelectedCandidateId(candidate.id)}
+                                  aria-label={`View ${candidate.name}`}
+                                  className="overflow-hidden rounded-xl border border-border bg-background text-left transition hover:border-primary focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                                 >
                                   <div className="grid grid-cols-2 gap-3 p-4">
                                     <div className="text-center">
@@ -641,16 +768,11 @@ export default function VoterBallot({ electionId }) {
                                       Post: {post.name}
                                       {candidate.branch ? ` · ${candidate.branch}` : ''}
                                     </p>
-                                    <button
-                                      type="button"
-                                      disabled={busyPostId === post.id}
-                                      onClick={() => castVote(post, candidate.id)}
-                                      className="mt-3 w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                                    >
-                                      {busyPostId === post.id ? 'Recording…' : 'Vote'}
-                                    </button>
+                                    <span className="mt-3 block w-full rounded-lg bg-primary px-4 py-2.5 text-center text-sm font-semibold text-primary-foreground">
+                                      View candidate
+                                    </span>
                                   </div>
-                                </article>
+                                </button>
                               ))}
                             </div>
                           ) : (
@@ -671,27 +793,26 @@ export default function VoterBallot({ electionId }) {
                           <ChevronLeft className="h-4 w-4" />
                           Previous
                         </button>
-                        {hasVoted || hasSkipped ? (
+                        {!hasVoted && !hasSkipped ? (
                           <button
                             type="button"
-                            disabled={currentPostIndex >= election.posts.length - 1}
-                            onClick={moveToNextPost}
-                            className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                          >
-                            Next
-                            <ChevronRight className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busyPostId === post.id}
+                            disabled={Boolean(busyPostId) || isPendingPost}
                             onClick={() => skipPost(post)}
                             className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
                           >
                             <SkipForward className="h-4 w-4" />
-                            {busyPostId === post.id ? 'Saving…' : 'Skip'}
+                            {busyPostId === post.id && !busyCandidateId ? 'Saving…' : 'Skip'}
                           </button>
-                        )}
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={currentPostIndex >= election.posts.length - 1 || Boolean(busyPostId)}
+                          onClick={moveToNextPost}
+                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                        >
+                          Next
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
                       </div>
                     </article>
                   );

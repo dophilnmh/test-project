@@ -202,6 +202,9 @@ export async function POST(req, { params }) {
       {
         _id: id,
         votingStatus: { $ne: 'open' },
+        openedAt: null,
+        closedAt: null,
+        lifecycleStatus: { $ne: 'completed' },
         $expr: {
           $gt: [
             { $ifNull: ['$electionStartAt', '$electionDate'] },
@@ -231,8 +234,11 @@ export async function POST(req, { params }) {
       { new: true, projection: { candidateApplications: { $slice: -1 } } }
     ).lean();
     if (!updatedElection) {
+      const currentElection = await Election.findById(id).select(
+        'electionDate electionStartAt votingStatus lifecycleStatus openedAt closedAt'
+      ).lean();
       if (
-        election.votingStatus === 'open' ||
+        isCandidateRegistrationClosed(currentElection) ||
         (startAt && new Date() >= startAt)
       ) {
         return NextResponse.json(

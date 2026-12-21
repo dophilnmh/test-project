@@ -28,7 +28,7 @@ describe('request audit metadata', () => {
       metadata.sessionIdHash,
       createHash('sha256').update(ticket).digest('hex')
     );
-    assert.equal(metadata.location, 'Nairobi, KE');
+    assert.equal(metadata.location, 'IP estimate: Nairobi, KE');
     assert.equal(metadata.userAgent, 'Audit test');
   });
 

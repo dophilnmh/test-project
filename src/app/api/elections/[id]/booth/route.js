@@ -22,7 +22,7 @@ import {
   generateVoterReceipt,
 } from '@/lib/electionSecurity';
 import { normalizeEmail } from '@/lib/elections';
-import { syncElectionSchedule, votingWindowFilter } from '@/lib/electionSchedule';
+import { syncElectionSchedule, votingUnavailableMessage, votingWindowFilter } from '@/lib/electionSchedule';
 
 const ACCESS_CODE_ERROR =
   'This booth code is invalid, expired, or has already been used.';
@@ -335,7 +335,7 @@ export async function PUT(req, { params }) {
       election.votingStatus !== 'open'
     ) {
       return NextResponse.json(
-        { success: false, message: 'Physical booth voting is not open.' },
+        { success: false, message: votingUnavailableMessage(election) },
         { status: 409 }
       );
     }

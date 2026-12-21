@@ -202,6 +202,45 @@ h6 {
   box-shadow: var(--shadow-card);
 }
 
+.dashboard-surface :is(section, article, div)[class~='bg-card'],
+.dashboard-surface :is(section, article, div)[class*='bg-card/'][class~='border'],
+.dashboard-surface .card-premium,
+.dashboard-surface .stat-card {
+  border-color: rgb(29 209 255 / 28%);
+  box-shadow: 0 12px 28px -16px rgb(0 0 0 / 75%),
+    0 2px 10px rgb(0 229 192 / 10%);
+}
+
+.dashboard-surface :is(button, a)[class~='bg-primary'],
+.dashboard-feature-action {
+  background: linear-gradient(135deg, #00e5c0, #1dd1ff);
+  color: #0a1020;
+  border: 1px solid rgb(255 255 255 / 35%);
+  box-shadow: 0 5px 0 #087f82, 0 10px 20px rgb(0 229 192 / 22%);
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+.dashboard-surface :is(button, a)[class~='bg-primary']:not(:disabled):hover,
+.dashboard-feature-action:not(:disabled):hover {
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+  box-shadow: 0 7px 0 #087f82, 0 14px 24px rgb(0 229 192 / 28%);
+}
+
+.dashboard-surface :is(button, a)[class~='bg-primary']:not(:disabled):active,
+.dashboard-feature-action:not(:disabled):active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #087f82;
+}
+
+.dashboard-stat {
+  border: 1px solid rgb(29 209 255 / 25%);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  background: linear-gradient(135deg, rgb(29 209 255 / 12%), rgb(0 229 192 / 4%));
+  box-shadow: 0 8px 18px -14px rgb(0 229 192 / 65%);
+}
+
 .nav-link {
   display: flex;
   align-items: center;

@@ -3,8 +3,35 @@ import {
   isValidVoterPhone,
   normalizeVoterName,
 } from './electionVoterSession.js';
+import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from './electionSchedule.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function saveVoterRegisterBeforeStart(election) {
+  election.$where = {
+    status: { $in: ['draft', 'rejected', 'approved'] },
+    votingStatus: 'closed',
+    openedAt: null,
+    closedAt: null,
+    lifecycleStatus: { $ne: 'completed' },
+    $expr: {
+      $gt: [{ $ifNull: ['$electionStartAt', '$electionDate'] }, '$$NOW'],
+    },
+  };
+  try {
+    await election.save();
+  } catch (error) {
+    if (error.name === 'DocumentNotFoundError') {
+      const current = await election.constructor.findById(election._id);
+      if (current && isCandidateRegistrationClosed(current)) {
+        const closed = new Error(ELECTION_IN_PROGRESS_MESSAGE);
+        closed.code = 'ELECTION_REGISTRATION_CLOSED';
+        throw closed;
+      }
+    }
+    throw error;
+  }
+}
 
 export function getVoterRegisterFingerprint(voters) {
   const rows = (Array.isArray(voters) ? voters : [])

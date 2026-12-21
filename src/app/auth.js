@@ -24,7 +24,8 @@ async function auditElectionAuthentication(
   action,
   identifier,
   reason,
-  request
+  request,
+  location
 ) {
   const email = String(account.email || '').trim().toLowerCase();
   const details = reason
@@ -50,6 +51,7 @@ async function auditElectionAuthentication(
       ...(reason ? { reason } : {}),
     },
     outcome: action === 'account_login' ? 'succeeded' : 'failed',
+    location,
   });
 
   const electionIds = new Set(
@@ -88,6 +90,7 @@ async function auditElectionAuthentication(
           ...(reason ? { reason } : {}),
         },
         ...getRequestMetadata(request),
+        location,
       }))
     );
   }
@@ -134,7 +137,7 @@ export const { auth, handlers } = NextAuth({
         await connect();
 
         const lastLoginAt = new Date();
-        const lastLoginLocation = getLoginLocation(request?.headers);
+        const lastLoginLocation = getLoginLocation(credentials);
         const identifier = String(credentials.email).trim();
         const normalizedEmail = identifier.toLowerCase();
         const user = await User.findOne({
@@ -150,7 +153,8 @@ export const { auth, handlers } = NextAuth({
               'account_login_failed',
               identifier,
               'account_locked',
-              request
+              request,
+              lastLoginLocation
             );
             throw new LoginFailure('account_locked');
           }
@@ -180,7 +184,8 @@ export const { auth, handlers } = NextAuth({
               'account_login_failed',
               identifier,
               'invalid_password',
-              request
+              request,
+              lastLoginLocation
             );
             throw new LoginFailure(
               failedLoginAttempts >= 5 ? 'account_locked' : 'invalid_password'
@@ -193,7 +198,8 @@ export const { auth, handlers } = NextAuth({
               'account_login_failed',
               identifier,
               'account_suspended',
-              request
+              request,
+              lastLoginLocation
             );
             throw new LoginFailure('account_suspended');
           }
@@ -215,7 +221,8 @@ export const { auth, handlers } = NextAuth({
             'account_login',
             identifier,
             '',
-            request
+            request,
+            lastLoginLocation
           );
           return {
             id: user._id.toString(),
@@ -249,6 +256,7 @@ export const { auth, handlers } = NextAuth({
             details: 'Authentication failed: account_not_found.',
             metadata: { reason: 'account_not_found' },
             outcome: 'failed',
+            location: lastLoginLocation,
           });
           throw new LoginFailure('account_not_found');
         }
@@ -258,7 +266,8 @@ export const { auth, handlers } = NextAuth({
             'account_login_failed',
             identifier,
             'account_suspended',
-            request
+            request,
+            lastLoginLocation
           );
           throw new LoginFailure('account_suspended');
         }
@@ -274,7 +283,8 @@ export const { auth, handlers } = NextAuth({
             'account_login_failed',
             identifier,
             'invalid_password',
-            request
+            request,
+            lastLoginLocation
           );
           throw new LoginFailure('invalid_password');
         }
@@ -284,7 +294,8 @@ export const { auth, handlers } = NextAuth({
           'account_login',
           identifier,
           '',
-          request
+          request,
+          lastLoginLocation
         );
         await Organizer.updateOne(
           { _id: organizer._id },

@@ -3,7 +3,37 @@ import { describe, it } from 'node:test';
 import {
   getVoterDeliveryValidation,
   getVoterRegisterFingerprint,
+  saveVoterRegisterBeforeStart,
 } from './electionVoterRegister.js';
+
+describe('registration write guard', () => {
+  it('guards the write against the election starting while registration is processed', async () => {
+    const election = { save: async () => {} };
+    await saveVoterRegisterBeforeStart(election);
+    assert.deepEqual(election.$where.$expr.$gt, [
+      { $ifNull: ['$electionStartAt', '$electionDate'] },
+      '$$NOW',
+    ]);
+    assert.equal(election.$where.votingStatus, 'closed');
+    assert.equal(election.$where.openedAt, null);
+  });
+
+  it('reports the requested message when the election starts during the write', async () => {
+    const election = {
+      _id: 'election',
+      constructor: { findById: async () => ({ votingStatus: 'open' }) },
+      save: async () => {
+        const error = new Error('No matching election');
+        error.name = 'DocumentNotFoundError';
+        throw error;
+      },
+    };
+    await assert.rejects(saveVoterRegisterBeforeStart(election), {
+      code: 'ELECTION_REGISTRATION_CLOSED',
+      message: 'Election ongoing, Cant register',
+    });
+  });
+});
 
 describe('election voter-register fingerprint', () => {
   it('is stable for roster ordering and harmless name/identifier casing', () => {

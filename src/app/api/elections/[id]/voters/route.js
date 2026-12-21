@@ -14,7 +14,8 @@ import {
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { provisionVoterCode } from '@/lib/electionAccounts';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
-import { markVoterRegisterPendingReview } from '@/lib/electionVoterRegister';
+import { markVoterRegisterPendingReview, saveVoterRegisterBeforeStart } from '@/lib/electionVoterRegister';
+import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
 
 function safeVoter(
   voter,
@@ -150,6 +151,12 @@ export async function POST(req, { params }) {
         { status: 403 }
       );
     }
+    if (action === 'add' && isCandidateRegistrationClosed(election)) {
+      return NextResponse.json(
+        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { status: 409 }
+      );
+    }
     if (
       !['draft', 'rejected', 'approved'].includes(election.status) ||
       election.votingStatus !== 'closed' ||
@@ -257,7 +264,7 @@ export async function POST(req, { params }) {
         encryptedVotingCode: code.encryptedCode,
       });
       markVoterRegisterPendingReview(election);
-      await election.save();
+      await saveVoterRegisterBeforeStart(election);
       await ElectionAuditLog.create({
         electionId: election._id,
         actorId: String(session.user.id || ''),
@@ -357,7 +364,7 @@ export async function POST(req, { params }) {
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to update voter records' },
-      { status: 500 }
+      { status: error.code === 'ELECTION_REGISTRATION_CLOSED' ? 409 : 500 }
     );
   }
 }

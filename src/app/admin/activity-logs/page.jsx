@@ -202,6 +202,7 @@ export default function AdminActivityLogsPage() {
                   <th className="px-5 py-3">Target</th>
                   <th className="px-5 py-3">Details</th>
                   <th className="px-5 py-3">IP address</th>
+                  <th className="px-5 py-3">Location</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,6 +250,9 @@ export default function AdminActivityLogsPage() {
                     </td>
                     <td className="whitespace-nowrap px-5 py-4 text-xs text-muted-foreground">
                       {log.ipAddress || 'Unavailable'}
+                    </td>
+                    <td className="min-w-52 px-5 py-4 text-xs text-muted-foreground">
+                      {log.location || 'Location not known'}
                     </td>
                   </tr>
                 ))}

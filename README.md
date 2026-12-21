@@ -14,6 +14,10 @@ workflows.
 - Organizer registration and approval workflows
 - Admin and super-admin dashboards
 - Email and SMS notifications
+
+Election ballots record each vote or skip in post order. Voters can browse
+previous or upcoming posts, but must complete earlier posts before voting on a
+later one. Candidate and voter registration close when the election starts.
 - Cloudinary image and media uploads
 
 ## Tech Stack
@@ -80,6 +84,13 @@ application URL and callback URLs to match the deployed domain.
 
 The login page reports whether an account is missing, locked, or suspended.
 This helps users troubleshoot, but also allows account enumeration.
+
+On sign-in, the browser requests permission to share device coordinates for
+login audit records. If permission is denied or location is unavailable, sign-in
+continues and the location is recorded as unavailable. Coordinates and their
+accuracy are device-reported and can be inaccurate or manipulated; location
+requires a secure browser context (HTTPS or localhost). Existing records are
+not changed.
 
 > [!IMPORTANT]
 > If credentials were previously committed or shared, rotate the MongoDB,

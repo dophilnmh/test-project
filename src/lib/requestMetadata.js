@@ -26,6 +26,11 @@ export function getRequestMetadata(req) {
   const browserId = cookie('nimbly_browser_id');
   const city = String(headers?.get?.('x-vercel-ip-city') || '').trim();
   const country = String(headers?.get?.('x-vercel-ip-country') || '').trim();
+  const approximateLocation = [city, country]
+    .filter(Boolean)
+    .join(', ')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .slice(0, 140);
   const ipAddress = [
     headers?.get?.('cf-connecting-ip'),
     headers?.get?.('x-vercel-forwarded-for'),
@@ -43,11 +48,8 @@ export function getRequestMetadata(req) {
     sessionIdHash: sessionTicket
       ? createHash('sha256').update(sessionTicket).digest('hex')
       : 'Not available',
-    location:
-      [city, country]
-        .filter(Boolean)
-        .join(', ')
-        .replace(/[\u0000-\u001f\u007f]/g, '')
-        .slice(0, 160) || 'Location not known',
+    location: approximateLocation
+      ? `IP estimate: ${approximateLocation}`
+      : 'Location not known',
   };
 }

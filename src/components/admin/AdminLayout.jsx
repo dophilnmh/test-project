@@ -409,7 +409,7 @@ export const AdminLayout = ({ children }) => {
             </h2>
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6">
+        <main className="dashboard-surface min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-6">
           {children}
         </main>
       </div>

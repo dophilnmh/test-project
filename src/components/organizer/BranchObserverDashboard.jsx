@@ -78,23 +78,23 @@ export default function BranchObserverDashboard({ electionId, branchName }) {
         </p>
       ) : null}
       <dl className="grid gap-4 sm:grid-cols-2">
-        <div>
+        <div className="dashboard-stat">
           <dt className="text-sm text-muted-foreground">Branch</dt>
           <dd className="mt-1 text-lg font-semibold">{branchName || 'Branch not assigned'}</dd>
         </div>
-        <div>
+        <div className="dashboard-stat">
           <dt className="text-sm text-muted-foreground">Voters in your branch</dt>
           <dd className="mt-1 text-lg font-semibold">{turnout?.totalVoters ?? '-'}</dd>
         </div>
-        <div>
+        <div className="dashboard-stat">
           <dt className="text-sm text-muted-foreground">Have voted</dt>
           <dd className="mt-1 text-lg font-semibold">{turnout?.voted ?? '-'}</dd>
         </div>
-        <div>
+        <div className="dashboard-stat">
           <dt className="text-sm text-muted-foreground">Have not voted</dt>
           <dd className="mt-1 text-lg font-semibold">{turnout?.notVoted ?? '-'}</dd>
         </div>
-        <div className="sm:col-span-2">
+        <div className="dashboard-stat sm:col-span-2">
           <dt className="text-sm text-muted-foreground">Who is leading in your branch</dt>
           <dd className="mt-1 text-sm font-medium">
             {resultsError ? (

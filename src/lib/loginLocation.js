@@ -1,27 +1,21 @@
-function normalizeLocationPart(value, decode = false) {
-  let normalized = String(value || '').trim();
-  if (decode) {
-    try {
-      normalized = decodeURIComponent(normalized);
-    } catch {
-      return '';
-    }
+export function getLoginLocation(credentials) {
+  const values = [
+    credentials?.latitude,
+    credentials?.longitude,
+    credentials?.accuracy,
+  ];
+  if (values.some((value) => typeof value !== 'string' || !value.trim())) {
+    return 'Unavailable';
   }
-  return normalized.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80).trim();
-}
-
-export function getLoginLocation(headers) {
-  const city = normalizeLocationPart(headers?.get('x-vercel-ip-city'), true);
-  const region = normalizeLocationPart(
-    headers?.get('x-vercel-ip-country-region'),
-    true
-  );
-  const country = normalizeLocationPart(
-    headers?.get('x-vercel-ip-country') || headers?.get('cf-ipcountry')
-  );
-
-  return (
-    [city, region, country].filter(Boolean).join(', ').slice(0, 240) ||
-    'Unavailable'
-  );
+  const [latitude, longitude, accuracy] = values.map(Number);
+  if (
+    !values.every((value) => Number.isFinite(Number(value))) ||
+    Math.abs(latitude) > 90 ||
+    Math.abs(longitude) > 180 ||
+    accuracy < 0 ||
+    accuracy > 10000000
+  ) {
+    return 'Unavailable';
+  }
+  return `Device-reported: ${latitude.toFixed(5)}, ${longitude.toFixed(5)} (accuracy ±${Math.ceil(accuracy)} m)`;
 }

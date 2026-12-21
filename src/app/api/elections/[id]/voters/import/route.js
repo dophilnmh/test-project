@@ -13,7 +13,8 @@ import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccou
 import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
-import { markVoterRegisterPendingReview } from '@/lib/electionVoterRegister';
+import { markVoterRegisterPendingReview, saveVoterRegisterBeforeStart } from '@/lib/electionVoterRegister';
+import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
 import { sendSmsSafe } from '@/lib/sms';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
@@ -82,6 +83,12 @@ export async function POST(req, { params }) {
       return NextResponse.json(
         { success: false, message: 'You cannot manage this election.' },
         { status: 403 }
+      );
+    }
+    if (isCandidateRegistrationClosed(election)) {
+      return NextResponse.json(
+        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { status: 409 }
       );
     }
     if (
@@ -236,7 +243,7 @@ export async function POST(req, { params }) {
       ).values(),
     ];
     markVoterRegisterPendingReview(election);
-    await election.save();
+    await saveVoterRegisterBeforeStart(election);
 
     let branchAccounts;
     try {
@@ -250,7 +257,7 @@ export async function POST(req, { params }) {
           success: false,
           message: `Voters were imported, but branch account provisioning failed: ${error.message}`,
         },
-        { status: 500 }
+        { status: error.code === 'ELECTION_REGISTRATION_CLOSED' ? 409 : 500 }
       );
     }
 

@@ -13,8 +13,10 @@ import {
 } from '@/lib/elections';
 import {
   syncElectionSchedule,
+  votingUnavailableMessage,
   votingWindowFilter,
 } from '@/lib/electionSchedule';
+import { voterProgressArrayFilter, voterProgressConditions } from '@/lib/electionBallotWrite';
 import {
   hashVoterSessionToken,
   voterSessionCookieName,
@@ -129,7 +131,7 @@ export async function POST(req, { params }) {
       election.votingStatus !== 'open'
     ) {
       return NextResponse.json(
-        { success: false, message: 'This election is not open for voting.' },
+        { success: false, message: votingUnavailableMessage(election) },
         { status: 409 }
       );
     }
@@ -184,38 +186,8 @@ export async function POST(req, { params }) {
         $elemMatch: { _id: new mongoose.Types.ObjectId(candidateId) },
       };
     }
-    const voterProgressConditions = [
-      { votedPosts: { $ne: postId } },
-      { abstainedPosts: { $ne: postId } },
-      ...election.posts.slice(0, postIndex).map((previousPost) => ({
-        $or: [
-          { votedPosts: String(previousPost._id) },
-          { abstainedPosts: String(previousPost._id) },
-        ],
-      })),
-    ];
-    const voterArrayProgressConditions = voterProgressConditions.map(
-      (condition) => {
-        if (condition.$or) {
-          return {
-            $or: condition.$or.map((entry) => ({
-              ...(entry.votedPosts
-                ? { 'voter.votedPosts': entry.votedPosts }
-                : {}),
-              ...(entry.abstainedPosts
-                ? { 'voter.abstainedPosts': entry.abstainedPosts }
-                : {}),
-            })),
-          };
-        }
-        return Object.fromEntries(
-          Object.entries(condition).map(([field, value]) => [
-            `voter.${field}`,
-            value,
-          ])
-        );
-      }
-    );
+    const progressConditions = voterProgressConditions(election.posts, postIndex, postId);
+    const now = new Date();
 
     const dbSession = await mongoose.startSession();
     try {
@@ -231,8 +203,8 @@ export async function POST(req, { params }) {
               $elemMatch: {
                 membershipId: voter.membershipId,
                 votingSessionHash: sessionHash,
-                votingSessionExpiresAt: { $gt: new Date() },
-                $and: voterProgressConditions,
+                votingSessionExpiresAt: { $gt: now },
+                $and: progressConditions,
               },
             },
           },
@@ -245,12 +217,7 @@ export async function POST(req, { params }) {
           },
           {
             arrayFilters: [
-              {
-                'voter.membershipId': voter.membershipId,
-                'voter.votingSessionHash': sessionHash,
-                'voter.votingSessionExpiresAt': { $gt: new Date() },
-                $and: voterArrayProgressConditions,
-              },
+              voterProgressArrayFilter(voter.membershipId, sessionHash, now, progressConditions),
             ],
             session: dbSession,
           }

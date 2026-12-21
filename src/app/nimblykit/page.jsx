@@ -16,8 +16,6 @@ const softwareApplicationSchema = {
   },
   offers: {
     '@type': 'Offer',
-    price: '45000',
-    priceCurrency: 'KES',
     availability: 'https://schema.org/InStock',
   },
   areaServed: {
@@ -72,7 +70,7 @@ export default function NimblyKitPage() {
 
       <section className="space-y-4">
         <h2 className="text-2xl font-bold">
-          How NimblyKit Works Like IEBC But Online
+          How NimblyKit Works
         </h2>
         <p className="leading-relaxed text-muted-foreground">
           Configure election dates, candidates, posts and voter eligibility.
@@ -86,8 +84,7 @@ export default function NimblyKitPage() {
         <div>
           <h2 className="text-xl font-bold">Software app pricing</h2>
           <p className="mt-2 text-muted-foreground">
-            NimblyKit software app: <strong>KES 45,000</strong>. Contact us to
-            confirm what setup and support your election requires.
+            Price depends on number of votes, positions, and support needed.
           </p>
         </div>
         <div>
@@ -122,7 +119,7 @@ export default function NimblyKitPage() {
 
       <section className="space-y-4">
         <h2 className="text-2xl font-bold">
-          Why Choose NimblyKit Over VotersWall?
+          Why Choose NimblyKit
         </h2>
         <p className="leading-relaxed text-muted-foreground">
           NimblyKit brings election setup, voter participation, branch

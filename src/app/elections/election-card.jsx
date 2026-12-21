@@ -1093,7 +1093,7 @@ export default function ElectionCard({
           onClick={() =>
             loadResults().catch((loadError) => showError(loadError.message))
           }
-          className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          className="dashboard-feature-action rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         >
           {election.votingStatus === 'closed'
             ? election.packageSnapshot?.packageId &&
