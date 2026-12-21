@@ -9,6 +9,8 @@ import { Navbar } from '@/components/layout/Navbar';
 import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
 import BranchObserverDashboard from '@/components/organizer/BranchObserverDashboard';
 import ElectionCard from '@/app/elections/election-card';
+import ElectionOrganizerVerificationStatus from '@/components/organizer/ElectionOrganizerVerificationStatus';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import ElectionResultsPanel from './results-panel';
 import {
   duplicatePostsMessage,
@@ -361,6 +363,9 @@ export default function ElectionWorkspace({
     return (
       <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
         <div className="mx-auto max-w-3xl">
+          <Link href="/elections/dashboard" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary">
+            <ArrowLeft className="h-4 w-4" /> Back to NimblyPolls
+          </Link>
           {error ? (
             <p role="alert" className="mb-4 text-sm text-destructive">
               {error}
@@ -393,7 +398,7 @@ export default function ElectionWorkspace({
         <div className="mx-auto max-w-6xl space-y-8">
           <header className="rounded-3xl border border-border bg-gradient-to-br from-card via-card to-primary/5 p-6 shadow-sm sm:p-8">
             <Link
-              href={showSetup ? '/admin/elections/manage' : '/'}
+              href={showSetup ? '/admin/elections/manage' : '/elections/dashboard'}
               className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -425,6 +430,22 @@ export default function ElectionWorkspace({
                 <RefreshCw className="h-4 w-4" />
                 Refresh
               </button>
+              {['election_superadmin', 'organizer'].includes(currentRole) ? (
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <button id="election-organizer-verification" type="button" className="rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted">
+                      Account verification
+                    </button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Account verification</DialogTitle>
+                      <DialogDescription>Review your election organizer verification status.</DialogDescription>
+                    </DialogHeader>
+                    <ElectionOrganizerVerificationStatus />
+                  </DialogContent>
+                </Dialog>
+              ) : null}
               {isPlatformOwner ? (
                 <Link
                   href="/admin/elections"
@@ -889,7 +910,7 @@ export default function ElectionWorkspace({
                       onApprove={approveElection}
                       onReject={rejectElection}
                       onSubmit={submitElection}
-                      onRefresh={loadElections}
+                      onRefresh={() => loadElections(false)}
                       onEdit={editElection}
                     />
                   )

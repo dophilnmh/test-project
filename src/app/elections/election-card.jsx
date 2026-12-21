@@ -6,6 +6,15 @@ import ElectionDeleteAction from '@/components/admin/ElectionDeleteAction';
 import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import ElectionVoterRegisterReview from '@/components/admin/ElectionVoterRegisterReview';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import {
   canManageElection,
   canReviewCandidateApplication,
@@ -82,6 +91,7 @@ export default function ElectionCard({
   const [boothFullName, setBoothFullName] = useState('');
   const [boothClassName, setBoothClassName] = useState('');
   const [boothAccess, setBoothAccess] = useState(null);
+  const [cardTab, setCardTab] = useState('overview');
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -196,6 +206,7 @@ export default function ElectionCard({
     try {
       await loadAuditEntries();
       setAuditVisible(true);
+      setCardTab('activity');
     } catch (loadError) {
       showError(loadError.message || 'Unable to load audit log.');
     }
@@ -594,6 +605,51 @@ export default function ElectionCard({
         </section>
       ) : null}
 
+      {issuedCode ? (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+            One-time activation code — share securely
+          </p>
+          <code className="mt-2 block break-all rounded-lg bg-background px-3 py-2 text-xs">
+            {issuedCode}
+          </code>
+          <p className="mt-2 text-xs text-muted-foreground">
+            The code is shown only in this approval session.
+          </p>
+        </div>
+      ) : null}
+      <Tabs value={cardTab} onValueChange={setCardTab} className="gap-4">
+        <div className="overflow-x-auto">
+          <TabsList className="h-auto min-w-max justify-start">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            {(manager || branchUser) ? <TabsTrigger value="candidates">Candidates</TabsTrigger> : null}
+            <TabsTrigger value="actions">Election controls</TabsTrigger>
+            {(manager || branchUser || isPlatformOwner) ? <TabsTrigger value="voters">Voters & booths</TabsTrigger> : null}
+            <TabsTrigger value="activity">Turnout & reports</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="overview" forceMount className="space-y-4 data-[state=inactive]:hidden">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-border bg-background p-4">
+          <p className="text-xs text-muted-foreground">Candidate applications</p>
+          <p className="mt-1 text-xl font-bold">{(election.candidateApplications || []).length}</p>
+          <p className="text-xs text-muted-foreground">
+            {(election.candidateApplications || []).filter((application) => application.status === 'pending').length} awaiting review
+          </p>
+        </div>
+        {!branchUser ? (
+          <div className="rounded-xl border border-border bg-background p-4">
+            <p className="text-xs text-muted-foreground">Voter register</p>
+            <p className="mt-1 text-sm font-bold">{statusLabel(election.voterRegisterStatus || 'not_submitted')}</p>
+            <p className="text-xs text-muted-foreground">{(election.voters || []).length} registered voters</p>
+          </div>
+        ) : null}
+        <div className="rounded-xl border border-border bg-background p-4">
+          <p className="text-xs text-muted-foreground">Voting</p>
+          <p className="mt-1 text-sm font-bold">{active ? statusLabel(election.votingStatus) : 'NOT ACTIVATED'}</p>
+          <p className="text-xs text-muted-foreground">Results are locked until close</p>
+        </div>
+      </div>
       {isPlatformOwner && election.status === 'pending_approval' ? (
         <details className="rounded-lg border border-border px-3 py-2">
           <summary className="cursor-pointer text-sm font-medium">
@@ -666,9 +722,24 @@ export default function ElectionCard({
         />
       ) : null}
       {electionSuperAdmin ? (
-        <ElectionDisputePanel election={election} />
+        <Dialog>
+          <DialogTrigger asChild>
+            <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+              Disputes and evidence
+            </button>
+          </DialogTrigger>
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Disputes and evidence</DialogTitle>
+              <DialogDescription>Submit and review disputes for this election.</DialogDescription>
+            </DialogHeader>
+            <ElectionDisputePanel election={election} />
+          </DialogContent>
+        </Dialog>
       ) : null}
+        </TabsContent>
 
+      <TabsContent value="candidates" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {manager || branchUser ? (
         <section className="space-y-3 rounded-xl border border-border bg-background p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -703,7 +774,7 @@ export default function ElectionCard({
             </Link>
           ) : null}
           {(election.candidateApplications || []).length ? (
-            <div className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {election.candidateApplications.map((application) => (
                 <div
                   key={application._id}
@@ -770,7 +841,9 @@ export default function ElectionCard({
           )}
         </section>
       ) : null}
+      </TabsContent>
 
+      <TabsContent value="actions" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {isPlatformOwner && election.status === 'pending_approval' ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <button
@@ -789,20 +862,6 @@ export default function ElectionCard({
           >
             Return for changes
           </button>
-        </div>
-      ) : null}
-
-      {issuedCode ? (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-            One-time activation code — share securely
-          </p>
-          <code className="mt-2 block break-all rounded-lg bg-background px-3 py-2 text-xs">
-            {issuedCode}
-          </code>
-          <p className="mt-2 text-xs text-muted-foreground">
-            The code is shown only in this approval session.
-          </p>
         </div>
       ) : null}
 
@@ -861,8 +920,15 @@ export default function ElectionCard({
               ? 'Close election'
               : 'Open election'}
           </button> : null}
-          {closeDialogOpen ? (
-            <div className="w-full space-y-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+          <Dialog open={closeDialogOpen} onOpenChange={setCloseDialogOpen}>
+            <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Close election</DialogTitle>
+                <DialogDescription>Verify your identity before stopping voting.</DialogDescription>
+              </DialogHeader>
+            <div className="w-full space-y-3">
+              {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+              {message ? <p role="status" className="text-sm text-emerald-700">{message}</p> : null}
               <p className="text-sm font-semibold">
                 Email verification and typed confirmation are required to close
                 voting.
@@ -932,7 +998,8 @@ export default function ElectionCard({
                 Cancel
               </button>
             </div>
-          ) : null}
+            </DialogContent>
+          </Dialog>
           {active ? <button
             type="button"
             onClick={() =>
@@ -1030,13 +1097,21 @@ export default function ElectionCard({
           active &&
           election.votingStatus === 'closed' ? <button
             type="button"
-            onClick={() => loadBallots().catch((loadError) => showError(loadError.message))}
+            onClick={() => loadBallots().then(() => setCardTab('activity')).catch((loadError) => showError(loadError.message))}
             className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
           >
             Manage anonymous ballots
           </button> : null}
-          {postEditorOpen && canEditPosts ? (
-            <div className="w-full space-y-2 rounded-xl border border-border p-3">
+          {manager && canEditPosts ? (
+            <>
+            <Dialog open={postEditorOpen} onOpenChange={setPostEditorOpen}>
+              <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle>Edit posts and candidates</DialogTitle>
+                  <DialogDescription>Update the election posts before voting begins.</DialogDescription>
+                </DialogHeader>
+            <div className="w-full space-y-2">
+              {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
               <label className="block text-sm font-medium">
                 Posts and candidates — one per line: Post | Candidate A, Candidate B
                 <textarea
@@ -1069,7 +1144,8 @@ export default function ElectionCard({
                 </button>
               </div>
             </div>
-          ) : manager && canEditPosts ? (
+              </DialogContent>
+            </Dialog>
             <button
               type="button"
               onClick={openPostEditor}
@@ -1077,6 +1153,7 @@ export default function ElectionCard({
             >
               Edit posts and candidates
             </button>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -1091,7 +1168,7 @@ export default function ElectionCard({
               !isPlatformOwner)
           }
           onClick={() =>
-            loadResults().catch((loadError) => showError(loadError.message))
+            loadResults().then(() => setCardTab('activity')).catch((loadError) => showError(loadError.message))
           }
           className="dashboard-feature-action rounded-lg px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -1137,7 +1214,9 @@ export default function ElectionCard({
           ))}
         </section>
       ) : null}
+      </TabsContent>
 
+      <TabsContent value="voters" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {manager && canImportVoters ? (
         <section className="space-y-3 rounded-xl border border-border bg-background p-4">
           <div>
@@ -1257,7 +1336,9 @@ export default function ElectionCard({
           physicalVotingEnabled={election.physicalVotingEnabled}
         />
       ) : null}
+      </TabsContent>
 
+      <TabsContent value="activity" forceMount className="space-y-4 data-[state=inactive]:hidden">
       {turnout ? (
         <section className="rounded-xl border border-border bg-background p-4">
           <h4 className="font-semibold">Turnout · {turnout.votingStatus}</h4>
@@ -1551,6 +1632,13 @@ export default function ElectionCard({
           ) : null}
         </section>
       ) : null}
+      {!turnout && !results && !auditVisible && !ballots.length && !branchUser ? (
+        <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+          Turnout and reports will appear here when available. Use Election controls to load results or the audit log.
+        </p>
+      ) : null}
+      </TabsContent>
+      </Tabs>
 
     </article>
   );

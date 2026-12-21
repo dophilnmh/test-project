@@ -18,6 +18,12 @@ workflows.
 Election ballots record each vote or skip in post order. Voters can browse
 previous or upcoming posts, but must complete earlier posts before voting on a
 later one. Candidate and voter registration close when the election starts.
+
+Election managers can use `/elections/dashboard` to see participation and
+candidate application summaries for their accessible elections. The election
+workspace groups controls, voters, candidates, and reports into tabs; results
+remain subject to the existing close and payment requirements.
+
 - Cloudinary image and media uploads
 
 ## Tech Stack

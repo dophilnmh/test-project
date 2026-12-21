@@ -46,12 +46,19 @@ const menuItems = [
     label: 'Election Management System',
     roles: ['superadmin'],
     children: [
+      { label: 'Dashboard', href: '/elections/dashboard' },
       { label: 'Manage Elections', href: '/admin/elections/manage' },
       {
         label: 'Create Election',
         href: '/admin/elections/manage/create',
       },
     ],
+  },
+  {
+    icon: LayoutDashboard,
+    label: 'Election Dashboard',
+    href: '/elections/dashboard',
+    roles: ['election_superadmin', 'branch_admin', 'branch_observer'],
   },
   {
     icon: ShieldCheck,
@@ -227,7 +234,7 @@ export const AdminLayout = ({ children }) => {
       >
         <div className="mb-8 flex shrink-0 items-center justify-between">
           <Link
-            href={isElectionRole ? '/elections' : '/admin'}
+            href={isElectionRole ? '/elections/dashboard' : '/admin'}
             className="flex items-center gap-2 text-sidebar-foreground"
           >
             <span className="rounded-lg bg-sidebar-primary/20 p-2 text-sidebar-primary">
@@ -320,7 +327,7 @@ export const AdminLayout = ({ children }) => {
                         pathname.startsWith(`${child.href}/`)
                     )
                   : pathname === item.href ||
-                    pathname.startsWith(`${item.href}/`);
+                    (item.href !== '/elections' && pathname.startsWith(`${item.href}/`));
                 if (item.children) {
                   return (
                     <div key={item.label} className="space-y-1">

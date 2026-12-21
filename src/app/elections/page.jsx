@@ -3,7 +3,6 @@ import { redirect } from 'next/navigation';
 import ElectionWorkspace from '@/app/admin/elections/manage/workspace';
 import { getElectionDestination } from '@/lib/roleRedirect';
 import { AdminLayout } from '@/components/admin/AdminLayout';
-import ElectionOrganizerVerificationStatus from '@/components/organizer/ElectionOrganizerVerificationStatus';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,14 +27,6 @@ export default async function ElectionsPage() {
           session.user.role
         )}
       />
-      {['election_superadmin', 'organizer'].includes(session.user.role) ? (
-        <div
-          id="election-organizer-verification"
-          className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 lg:px-10"
-        >
-          <ElectionOrganizerVerificationStatus />
-        </div>
-      ) : null}
     </>
   );
 
