@@ -16,11 +16,15 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [failedDeliveries, setFailedDeliveries] = useState([]);
   const status = election.voterRegisterStatus || 'not_submitted';
 
   async function loadRegister() {
     setLoading(true);
     setError('');
+    setMessage('');
+    setFailedDeliveries([]);
     try {
       const response = await fetch(
         `/api/elections/${election._id}/voter-register-review`,
@@ -54,6 +58,7 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
             status: statusToSet,
             reviewNote,
             confirmedAgainstOfficialRoster: attested,
+            version: register?.version,
           }),
         }
       );
@@ -62,6 +67,8 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
         throw new Error(data.message || 'Unable to review the voter register.');
       }
       setRegister((current) => ({ ...current, ...data.register }));
+      setMessage(data.message);
+      setFailedDeliveries(data.delivery?.failed || []);
       await onReviewed?.();
     } catch (reviewError) {
       setError(reviewError.message || 'Unable to review the voter register.');
@@ -136,6 +143,7 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                         <th className="px-3 py-2">Full name</th>
                         <th className="px-3 py-2">Admission / member no.</th>
                         <th className="px-3 py-2">Branch</th>
+                        <th className="px-3 py-2">Phone</th>
                         <th className="px-3 py-2">
                           {register.physicalVotingEnabled ? 'Class' : 'Identity number'}
                         </th>
@@ -147,6 +155,7 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                           <td className="px-3 py-2">{voter.name}</td>
                           <td className="px-3 py-2">{voter.membershipId}</td>
                           <td className="px-3 py-2">{voter.branch || '—'}</td>
+                          <td className="px-3 py-2">{voter.phone || '—'}</td>
                           <td className="px-3 py-2">
                             {(register.physicalVotingEnabled
                               ? voter.className
@@ -188,7 +197,7 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
                         onClick={() => review('approved')}
                         className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
                       >
-                        Approve official roster
+                        Approve roster and send SMS
                       </button>
                       <button
                         type="button"
@@ -209,6 +218,12 @@ export default function ElectionVoterRegisterReview({ election, onReviewed }) {
               </>
             ) : null}
             {error ? <p role="alert" className="mt-4 text-sm text-destructive">{error}</p> : null}
+            {message ? <p role="status" className="mt-4 text-sm">{message}</p> : null}
+            {failedDeliveries.length ? (
+              <p className="mt-2 text-sm text-destructive">
+                Failed member numbers: {failedDeliveries.join(', ')}
+              </p>
+            ) : null}
           </section>
         </div>
       ) : null}

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   canApplyElectionEndTimeAdjustment,
   canRequestElectionEndTimeAdjustment,
+  calculateExtendedEndTime,
   getElectionEndTimeAdjustmentWindow,
   isElectionEnded,
 } from './electionEndTime.js';
@@ -10,6 +11,14 @@ import {
 const now = new Date('2026-12-15T10:00:00.000Z');
 
 describe('election end-time lifecycle', () => {
+  it('only adds positive whole minutes or hours to the current end', () => {
+    const end = '2026-12-15T11:00:00.000Z';
+    assert.equal(calculateExtendedEndTime(end, 30, 'minutes').toISOString(), '2026-12-15T11:30:00.000Z');
+    assert.equal(calculateExtendedEndTime(end, 2, 'hours').toISOString(), '2026-12-15T13:00:00.000Z');
+    for (const [duration, unit] of [[0, 'minutes'], [-1, 'hours'], [1.5, 'hours'], [1, 'days'], [Number.MAX_SAFE_INTEGER, 'hours']]) {
+      assert.equal(calculateExtendedEndTime(end, duration, unit), null);
+    }
+  });
   it('allows requests only while an activated election is currently open', () => {
     const election = {
       status: 'activated',

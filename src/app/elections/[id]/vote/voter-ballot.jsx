@@ -5,6 +5,7 @@ import { Navbar } from '@/components/layout/Navbar';
 import { jsPDF } from 'jspdf';
 import { Check, ChevronLeft, ChevronRight, MapPin, ShieldCheck, SkipForward } from 'lucide-react';
 import { getNextUnansweredPostIndex } from '@/lib/elections';
+import CandidateColorFrame from '@/components/ui/CandidateColorFrame';
 
 async function responseData(response) {
   const data = await response.json();
@@ -33,6 +34,7 @@ export default function VoterBallot({ electionId }) {
   const [election, setElection] = useState(null);
   const [votedPostIds, setVotedPostIds] = useState([]);
   const [abstainedPostIds, setAbstainedPostIds] = useState([]);
+  const [skippedPostIds, setSkippedPostIds] = useState([]);
   const [currentPostIndex, setCurrentPostIndex] = useState(0);
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
@@ -50,11 +52,13 @@ export default function VoterBallot({ electionId }) {
     setBoothSessionEnded(false);
     setVotedPostIds(data.votedPostIds || []);
     setAbstainedPostIds(data.abstainedPostIds || []);
+    setSkippedPostIds(data.skippedPostIds || []);
     setSelectedCandidateId('');
     const firstUnansweredPostIndex = getNextUnansweredPostIndex(
       data.election?.posts,
       data.votedPostIds,
-      data.abstainedPostIds
+      data.abstainedPostIds,
+      data.skippedPostIds
     );
     setCurrentPostIndex(
       firstUnansweredPostIndex >= 0
@@ -154,8 +158,10 @@ export default function VoterBallot({ electionId }) {
   const applyProgress = (data) => {
     const nextVotedPostIds = data.votedPostIds || [];
     const nextAbstainedPostIds = data.abstainedPostIds || [];
+    const nextSkippedPostIds = data.skippedPostIds || [];
     setVotedPostIds(nextVotedPostIds);
     setAbstainedPostIds(nextAbstainedPostIds);
+    setSkippedPostIds(nextSkippedPostIds);
     setSelectedCandidateId('');
     if (data.sessionEnded) setBoothSessionEnded(true);
     if (data.receiptNumber) {
@@ -165,7 +171,8 @@ export default function VoterBallot({ electionId }) {
     const nextPostIndex = getNextUnansweredPostIndex(
       election.posts,
       nextVotedPostIds,
-      nextAbstainedPostIds
+      nextAbstainedPostIds,
+      nextSkippedPostIds
     );
     setCurrentPostIndex(
       nextPostIndex >= 0 ? nextPostIndex : Math.max(0, election.posts.length - 1)
@@ -177,6 +184,7 @@ export default function VoterBallot({ electionId }) {
     setElection(null);
     setVotedPostIds([]);
     setAbstainedPostIds([]);
+    setSkippedPostIds([]);
     setSelectedCandidateId('');
     setReceiptNumber('');
     setReceiptIssuedAt(null);
@@ -235,7 +243,14 @@ export default function VoterBallot({ electionId }) {
     }
   };
 
-  const skipPost = async (post) => {
+  const updatePost = async (post, action) => {
+    if (action === 'abstain' && !window.confirm('Abstaining is final. You will not be able to vote in this category. Continue?')) return;
+    if (action === 'skip' && skippedPostIds.includes(post.id)) {
+      setSelectedCandidateId('');
+      setCurrentPostIndex((index) => (index + 1) % election.posts.length);
+      setMessage('Skipped - You can still vote in this category.');
+      return;
+    }
     setBusyPostId(post.id);
     setError('');
     setMessage('');
@@ -245,7 +260,7 @@ export default function VoterBallot({ electionId }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           postId: post.id,
-          abstain: true,
+          [action]: true,
         }),
       });
       const data = await responseData(response);
@@ -255,7 +270,7 @@ export default function VoterBallot({ electionId }) {
       if (voteError.status === 409) {
         await refreshProgressAfterConflict(voteError.message);
       } else {
-        setError(voteError.message || 'Unable to record abstention.');
+        setError(voteError.message || 'Unable to update this category.');
       }
       if (voteError.status === 401) {
         setVoter(null);
@@ -484,13 +499,14 @@ export default function VoterBallot({ electionId }) {
               >
                 {election.posts.map((post, index) => {
                   const hasVoted = votedPostIds.includes(post.id);
-                  const hasSkipped = abstainedPostIds.includes(post.id);
+                  const hasAbstained = abstainedPostIds.includes(post.id);
+                  const hasSkipped = skippedPostIds.includes(post.id);
                   const isCurrent = index === currentPostIndex;
                   return (
                     <li
                       key={post.id}
                       className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-sm ${
-                        hasVoted || hasSkipped
+                        hasVoted || hasAbstained
                           ? 'border-border bg-muted/50 opacity-55'
                           : isCurrent
                             ? 'border-primary bg-primary/10'
@@ -505,13 +521,16 @@ export default function VoterBallot({ electionId }) {
                           <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
                             <Check className="h-4 w-4" /> Completed
                           </span>
+                        ) : hasAbstained ? (
+                          'Abstained'
                         ) : hasSkipped ? (
-                          'Skipped'
+                          'Skipped - You can still vote'
                         ) : isCurrent ? (
                           index === getNextUnansweredPostIndex(
                             election.posts,
                             votedPostIds,
-                            abstainedPostIds
+                            abstainedPostIds,
+                            skippedPostIds
                           ) ? 'Active' : 'Viewing'
                         ) : (
                           'Waiting'
@@ -533,7 +552,7 @@ export default function VoterBallot({ electionId }) {
                   </h2>
                   {abstainedPostIds.length ? (
                     <p className="text-sm">
-                      Not voted for:{' '}
+                      Abstained from:{' '}
                       {election.posts
                         .filter((post) => abstainedPostIds.includes(post.id))
                         .map((post) => post.name)
@@ -575,13 +594,15 @@ export default function VoterBallot({ electionId }) {
                 (() => {
                   const post = election.posts[currentPostIndex];
                   const hasVoted = votedPostIds.includes(post.id);
-                  const hasSkipped = abstainedPostIds.includes(post.id);
+                  const hasAbstained = abstainedPostIds.includes(post.id);
+                  const hasSkipped = skippedPostIds.includes(post.id);
                   const nextUnansweredPostIndex = getNextUnansweredPostIndex(
                     election.posts,
                     votedPostIds,
-                    abstainedPostIds
+                    abstainedPostIds,
+                    skippedPostIds
                   );
-                  const isPendingPost = currentPostIndex !== nextUnansweredPostIndex;
+                  const isPendingPost = currentPostIndex !== nextUnansweredPostIndex && !hasSkipped;
                   const candidateIndex = post.candidates.findIndex(
                     (candidate) => candidate.id === selectedCandidateId
                   );
@@ -589,7 +610,7 @@ export default function VoterBallot({ electionId }) {
                   return (
                     <article
                       className={`rounded-2xl border border-border bg-card p-5 ${
-                        hasVoted || hasSkipped ? 'opacity-55' : ''
+                        hasVoted || hasAbstained ? 'opacity-55' : ''
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -602,29 +623,32 @@ export default function VoterBallot({ electionId }) {
                         <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
                           {hasVoted
                             ? 'Completed'
-                            : hasSkipped
-                              ? 'Skipped'
+                            : hasAbstained
+                              ? 'Abstained'
+                              : hasSkipped
+                                ? 'Skipped - You can still vote'
                               : isPendingPost
                                 ? 'Waiting'
                                 : 'Active post'}
                         </span>
                       </div>
 
-                      {hasVoted || hasSkipped ? (
+                      {hasVoted || hasAbstained ? (
                         <p className="mt-4 text-sm text-muted-foreground">
                           {hasVoted
                             ? 'Your vote for this post has been recorded.'
-                            : 'You skipped this post. No vote was recorded.'}
+                            : 'You abstained from this post. This decision is final.'}
                         </p>
                       ) : (
                         <>
                           {isPendingPost ? (
                             <p className="mt-4 text-sm text-muted-foreground">
-                              Vote or skip the earlier posts before voting for this post.
+                              Vote, abstain, or skip the earlier posts before voting for this post.
                             </p>
                           ) : null}
                           {selectedCandidate ? (
-                            <div className="mx-auto mt-5 max-w-md rounded-2xl border border-emerald-100 bg-slate-50 p-4 text-slate-900 shadow-xl sm:p-6">
+                            <CandidateColorFrame logoUrl={selectedCandidate.logoUrl} className="mx-auto mt-5 max-w-md">
+                            <div className="rounded-xl bg-white p-4 text-slate-900 sm:p-6">
                               <button
                                 type="button"
                                 disabled={Boolean(busyPostId)}
@@ -718,16 +742,17 @@ export default function VoterBallot({ electionId }) {
                                 </button>
                               </div>
                             </div>
+                            </CandidateColorFrame>
                           ) : post.candidates.length ? (
                             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                               {post.candidates.map((candidate) => (
+                                <CandidateColorFrame key={candidate.id} logoUrl={candidate.logoUrl}>
                                 <button
-                                  key={candidate.id}
                                   type="button"
                                   disabled={Boolean(busyPostId)}
                                   onClick={() => setSelectedCandidateId(candidate.id)}
                                   aria-label={`View ${candidate.name}`}
-                                  className="overflow-hidden rounded-xl border border-border bg-background text-left transition hover:border-primary focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                  className="h-full w-full overflow-hidden rounded-xl bg-white text-left text-slate-900 transition focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                                 >
                                   <div className="grid grid-cols-2 gap-3 p-4">
                                     <div className="text-center">
@@ -735,10 +760,10 @@ export default function VoterBallot({ electionId }) {
                                         <img
                                           src={candidate.photoUrl}
                                           alt={`${candidate.name} portrait`}
-                                          className="mx-auto h-28 w-28 rounded-full border border-border object-cover"
+                                          className="mx-auto h-28 w-28 rounded-full border border-slate-200 object-cover"
                                         />
                                       ) : (
-                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-border bg-muted text-3xl font-bold text-muted-foreground">
+                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-3xl font-bold text-slate-600">
                                           {candidate.name.slice(0, 1).toUpperCase()}
                                         </div>
                                       )}
@@ -751,20 +776,20 @@ export default function VoterBallot({ electionId }) {
                                         <img
                                           src={candidate.logoUrl}
                                           alt={`${candidate.name} campaign logo`}
-                                          className="mx-auto h-28 w-28 rounded-lg border border-border bg-white object-contain p-2"
+                                          className="mx-auto h-28 w-28 rounded-lg border border-slate-200 bg-white object-contain p-2"
                                         />
                                       ) : (
-                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-lg border border-border bg-muted text-xs text-muted-foreground">
+                                        <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs text-slate-600">
                                           No logo
                                         </div>
                                       )}
-                                      <p className="mt-3 min-h-10 break-words text-sm text-muted-foreground">
+                                      <p className="mt-3 min-h-10 break-words text-sm text-slate-600">
                                         {candidate.slogan || 'No slogan provided'}
                                       </p>
                                     </div>
                                   </div>
-                                  <div className="border-t border-border px-4 py-3">
-                                    <p className="text-center text-xs text-muted-foreground">
+                                  <div className="border-t border-slate-200 px-4 py-3">
+                                    <p className="text-center text-xs text-slate-600">
                                       Post: {post.name}
                                       {candidate.branch ? ` · ${candidate.branch}` : ''}
                                     </p>
@@ -773,6 +798,7 @@ export default function VoterBallot({ electionId }) {
                                     </span>
                                   </div>
                                 </button>
+                                </CandidateColorFrame>
                               ))}
                             </div>
                           ) : (
@@ -793,16 +819,25 @@ export default function VoterBallot({ electionId }) {
                           <ChevronLeft className="h-4 w-4" />
                           Previous
                         </button>
-                        {!hasVoted && !hasSkipped ? (
-                          <button
-                            type="button"
-                            disabled={Boolean(busyPostId) || isPendingPost}
-                            onClick={() => skipPost(post)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
-                          >
-                            <SkipForward className="h-4 w-4" />
-                            {busyPostId === post.id && !busyCandidateId ? 'Saving…' : 'Skip'}
-                          </button>
+                        {!hasVoted && !hasAbstained ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyPostId) || isPendingPost}
+                              onClick={() => updatePost(post, 'skip')}
+                              className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                            >
+                              <SkipForward className="h-4 w-4" /> Skip
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyPostId) || isPendingPost}
+                              onClick={() => updatePost(post, 'abstain')}
+                              className="inline-flex items-center gap-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                            >
+                              Abstain
+                            </button>
+                          </>
                         ) : null}
                         <button
                           type="button"

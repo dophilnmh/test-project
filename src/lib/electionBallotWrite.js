@@ -6,6 +6,7 @@ export function voterProgressConditions(posts, postIndex, postId) {
       $or: [
         { votedPosts: String(post._id) },
         { abstainedPosts: String(post._id) },
+        { skippedPosts: String(post._id) },
       ],
     })),
   ];

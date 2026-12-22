@@ -7,6 +7,7 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import {
   canApplyElectionEndTimeAdjustment,
   canRequestElectionEndTimeAdjustment,
+  calculateExtendedEndTime,
   getElectionEndTimeAdjustmentWindow,
 } from '@/lib/electionEndTime';
 import {
@@ -16,7 +17,7 @@ import {
 } from '@/lib/elections';
 import { syncElectionSchedule } from '@/lib/electionSchedule';
 import { sendMailSafe } from '@/lib/mailer';
-import { formatEastAfricaDateTime, parseDateTime } from '@/lib/dateTime';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 export async function POST(request, { params }) {
   try {
@@ -228,7 +229,6 @@ export async function PATCH(request, { params }) {
     const requestId = String(body?.requestId || '').trim();
     const action = String(body?.action || '').trim();
     const reviewNote = String(body?.reviewNote || '').trim();
-    const approvedEndAt = parseDateTime(body?.adjustedEndAt || body?.requestedEndAt);
     if (!mongoose.Types.ObjectId.isValid(requestId)) {
       return NextResponse.json(
         { success: false, message: 'Invalid adjustment request ID.' },
@@ -265,8 +265,30 @@ export async function PATCH(request, { params }) {
     }
 
     let updateEndAt = false;
+    let approvedEndAt = null;
     let reviewAt = new Date();
     if (action === 'approve') {
+      const expectedEndAt = new Date(body?.expectedEndAt || '');
+      if (
+        Number.isNaN(expectedEndAt.getTime()) ||
+        expectedEndAt.getTime() !== new Date(election.electionEndAt).getTime()
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'The current end time changed. Refresh the request before approving.' },
+          { status: 409 }
+        );
+      }
+      approvedEndAt = calculateExtendedEndTime(
+        election.electionEndAt,
+        body?.approvedDuration,
+        body?.approvedUnit
+      );
+      if (!approvedEndAt) {
+        return NextResponse.json(
+          { success: false, message: 'Enter a positive whole number of minutes or hours to add.' },
+          { status: 400 }
+        );
+      }
       await syncElectionSchedule(election);
       reviewAt = new Date();
       if (

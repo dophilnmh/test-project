@@ -15,9 +15,9 @@ import {
 import { encryptDisputeEvidence } from '@/lib/electionDisputeEvidence';
 import { getRequestMetadata } from '@/lib/activityLog';
 import {
-  isElectionSuperAdmin,
-  isPlatformOwner,
-} from '@/lib/elections';
+  canViewDispute,
+  disputeRole,
+} from '@/lib/electionDisputeWorkflow';
 
 const MAX_EVIDENCE_FILES = 3;
 const MAX_TOTAL_EVIDENCE_BYTES = 8 * 1024 * 1024;
@@ -32,11 +32,7 @@ const DISPUTE_CATEGORIES = [
 ];
 
 function canAccessDisputes(user, election) {
-  return (
-    isPlatformOwner(user) ||
-    (user?.role === 'election_superadmin' &&
-      isElectionSuperAdmin(user, election))
-  );
+  return Boolean(disputeRole(user, election));
 }
 
 function safeFileName(value) {
@@ -81,7 +77,7 @@ export async function GET(_, { params }) {
       .lean();
     return NextResponse.json({
       success: true,
-      disputes: disputes.map((dispute) => ({
+      disputes: disputes.filter((dispute) => canViewDispute(session.user, election, dispute)).map((dispute) => ({
         ...dispute,
         evidence: (dispute.evidence || []).map((item) => ({
           ...item,
@@ -131,6 +127,65 @@ export async function POST(request, { params }) {
       );
     }
 
+    if (request.headers.get('content-type')?.includes('application/json')) {
+      if (disputeRole(session.user, election) !== 'observer') {
+        return NextResponse.json(
+          { success: false, message: 'Only a branch observer can record a face-to-face dispute.' },
+          { status: 403 }
+        );
+      }
+      const body = await request.json();
+      const title = String(body?.title || '').trim();
+      const category = String(body?.category || '').trim();
+      const statement = String(body?.statement || '').trim();
+      if (
+        title.length < 5 || title.length > 150 ||
+        !DISPUTE_CATEGORIES.includes(category) ||
+        statement.length < 20 || statement.length > 5000
+      ) {
+        return NextResponse.json(
+          { success: false, message: 'Provide a title, category and a 20–5000 character statement.' },
+          { status: 400 }
+        );
+      }
+      const dbSession = await mongoose.startSession();
+      let dispute;
+      try {
+        await dbSession.withTransaction(async () => {
+          [dispute] = await ElectionDispute.create([{
+            electionId: election._id,
+            filedById: String(session.user.id || ''),
+            filedByEmail: String(session.user.email || '').trim().toLowerCase(),
+            filedByRole: session.user.role,
+            branchName: String(session.user.branchName || '').trim(),
+            workflowStage: 'observer',
+            title,
+            category,
+            statement,
+          }], { session: dbSession });
+          await ElectionAuditLog.create([{
+            electionId: election._id,
+            actorId: String(session.user.id || ''),
+            actorEmail: String(session.user.email || '').trim().toLowerCase(),
+            actorRole: session.user.role,
+            action: 'election_dispute_filed',
+            details: 'Observer recorded a voter dispute.',
+            metadata: { disputeId: String(dispute._id), category, branchName: dispute.branchName },
+            ...getRequestMetadata(request),
+          }], { session: dbSession });
+        });
+      } finally {
+        await dbSession.endSession();
+      }
+      return NextResponse.json({ success: true, message: 'Dispute recorded. Forward it to the Branch Admin when ready.', dispute }, { status: 201 });
+    }
+
+    if (!['organizer', 'superadmin'].includes(disputeRole(session.user, election))) {
+      return NextResponse.json(
+        { success: false, message: 'Only the assigned Election Organizer or a Platform Super Admin can file this dispute.' },
+        { status: 403 }
+      );
+    }
     const formData = await request.formData();
     const title = String(formData.get('title') || '').trim();
     const category = String(formData.get('category') || '').trim();

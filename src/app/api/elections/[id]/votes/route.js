@@ -101,9 +101,11 @@ export async function POST(req, { params }) {
     const postId = String(body?.postId || '').trim();
     const candidateId = String(body?.candidateId || '').trim();
     const abstain = body?.abstain === true;
+    const skip = body?.skip === true;
     if (
       !mongoose.Types.ObjectId.isValid(postId) ||
-      (!abstain && !mongoose.Types.ObjectId.isValid(candidateId))
+      (skip && (abstain || candidateId)) ||
+      (!skip && !abstain && !mongoose.Types.ObjectId.isValid(candidateId))
     ) {
       return NextResponse.json(
         { success: false, message: 'Invalid ballot details.' },
@@ -148,7 +150,7 @@ export async function POST(req, { params }) {
     }
 
     const post = election.posts.id(postId);
-    if (!post || (!abstain && !post.candidates.id(candidateId))) {
+    if (!post || (!skip && !abstain && !post.candidates.id(candidateId))) {
       return NextResponse.json(
         { success: false, message: 'Choose a candidate for a valid election post.' },
         { status: 400 }
@@ -160,16 +162,20 @@ export async function POST(req, { params }) {
     const nextPostIndex = getNextUnansweredPostIndex(
       election.posts,
       voter.votedPosts,
-      voter.abstainedPosts
+      voter.abstainedPosts,
+      voter.skippedPosts
     );
-    if (postIndex !== nextPostIndex) {
+    if (
+      postIndex !== nextPostIndex &&
+      !(voter.skippedPosts || []).includes(postId)
+    ) {
       return NextResponse.json(
         {
           success: false,
           message:
             nextPostIndex < 0
               ? 'All posts have already been completed.'
-              : 'Vote or skip the current post before continuing.',
+              : 'Vote, abstain, or skip the current post before continuing.',
         },
         { status: 409 }
       );
@@ -181,7 +187,7 @@ export async function POST(req, { params }) {
       );
     }
     const postMatch = { _id: new mongoose.Types.ObjectId(postId) };
-    if (!abstain) {
+    if (!abstain && !skip) {
       postMatch.candidates = {
         $elemMatch: { _id: new mongoose.Types.ObjectId(candidateId) },
       };
@@ -210,10 +216,13 @@ export async function POST(req, { params }) {
           },
           {
             $addToSet: {
-              [abstain
-                ? 'voters.$[voter].abstainedPosts'
-                : 'voters.$[voter].votedPosts']: postId,
+              [skip
+                ? 'voters.$[voter].skippedPosts'
+                : abstain
+                  ? 'voters.$[voter].abstainedPosts'
+                  : 'voters.$[voter].votedPosts']: postId,
             },
+            ...(!skip ? { $pull: { 'voters.$[voter].skippedPosts': postId } } : {}),
           },
           {
             arrayFilters: [
@@ -240,7 +249,7 @@ export async function POST(req, { params }) {
           }
           throw new Error('You have already voted for this post.');
         }
-        if (!abstain) {
+        if (!abstain && !skip) {
           await ElectionVote.create(
             [
               {
@@ -261,8 +270,8 @@ export async function POST(req, { params }) {
             {
               electionId: election._id,
               actorRole: 'voter',
-              action: 'vote_cast',
-              details: 'An anonymous ballot response was recorded.',
+              action: skip ? 'ballot_post_skipped' : 'vote_cast',
+              details: skip ? 'A post was skipped for later.' : 'An anonymous ballot response was recorded.',
               metadata: {
                 anonymousReceiptNumber: `AR-${randomBytes(8).toString('hex').toUpperCase()}`,
               },
@@ -304,11 +313,14 @@ export async function POST(req, { params }) {
 
     const response = NextResponse.json({
       success: true,
-      message: abstain
+      message: skip
+        ? 'Skipped - You can still vote in this category.'
+        : abstain
         ? 'Your abstention was recorded for this post.'
         : 'Your vote was recorded. Your candidate selection is secret.',
       votedPostIds: updatedVoter?.votedPosts || [],
       abstainedPostIds: updatedVoter?.abstainedPosts || [],
+      skippedPostIds: updatedVoter?.skippedPosts || [],
       ...(ballotComplete && updatedVoter.receiptIssuedAt
         ? {
             receiptNumber: decryptElectionSecret(

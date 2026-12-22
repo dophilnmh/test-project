@@ -1,8 +1,12 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
+
 const WHATSAPP_LINK = 'https://wa.me/254759673053';
 
 export function FloatingWhatsAppButton() {
+  const pathname = usePathname();
+  if (/^\/elections\/[^/]+\/live-display\/?$/.test(pathname)) return null;
   return (
     <a
       href={WHATSAPP_LINK}

@@ -10,12 +10,10 @@ import {
   normalizeEmail,
 } from '@/lib/elections';
 import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccounts';
-import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
 import { markVoterRegisterPendingReview, saveVoterRegisterBeforeStart } from '@/lib/electionVoterRegister';
 import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
-import { sendSmsSafe } from '@/lib/sms';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
 
@@ -188,7 +186,6 @@ export async function POST(req, { params }) {
       ...new Set(voters.map((voter) => branchNames.get(voter.branch.toLowerCase()))),
     ];
     const importedVoters = [];
-    const newVotingCodes = [];
     for (const row of voters) {
       const voter = {
         ...row,
@@ -196,14 +193,6 @@ export async function POST(req, { params }) {
       };
       const previous = existingVoters.get(voter.membershipId.toLowerCase());
       if (previous?.votingCodeHash) {
-        if (previous.encryptedVotingCode && (voter.phone || previous.phone)) {
-          newVotingCodes.push({
-            name: voter.name,
-            membershipId: voter.membershipId,
-            phone: voter.phone || previous.phone,
-            code: decryptElectionSecret(previous.encryptedVotingCode),
-          });
-        }
         importedVoters.push({
           ...previous,
           ...voter,
@@ -216,13 +205,6 @@ export async function POST(req, { params }) {
         });
       } else {
         const code = await provisionVoterCode(reservedCodes);
-        newVotingCodes.push({
-          name: voter.name,
-          membershipId: voter.membershipId,
-          email: voter.email,
-          phone: voter.phone,
-          code: code.code,
-        });
         importedVoters.push({
           ...voter,
           votingCodeHash: code.hash,
@@ -275,43 +257,12 @@ export async function POST(req, { params }) {
       },
     });
 
-    let smsSent = 0;
-    const smsFailures = [];
-    const votingUrl = new URL(
-      `/elections/${election._id}/vote`,
-      process.env.NEXTAUTH_URL || new URL(req.url).origin
-    ).toString();
-    const smsRecipients = newVotingCodes.filter((voter) =>
-      isValidVoterPhone(voter.phone)
-    );
-    for (const voter of smsRecipients) {
-      const delivery = await sendSmsSafe({
-        phone: voter.phone,
-        message: `Hello ${voter.name}, your voting code for ${election.electionName} is ${voter.code}. Vote here: ${votingUrl}. Keep your code private.`,
-      });
-      if (delivery.ok) smsSent += 1;
-      else smsFailures.push(voter.membershipId || voter.phone);
-    }
-    if (newVotingCodes.length) {
-      await ElectionAuditLog.create({
-        electionId: election._id,
-        actorId: String(session.user.id || ''),
-        actorEmail: normalizeEmail(session.user.email),
-        actorRole: String(session.user.role || ''),
-        action: 'voter_codes_sms_sent',
-        details: `SMS voting-code delivery succeeded for ${smsSent} of ${smsRecipients.length} voters.`,
-        metadata: { smsSent, smsFailed: smsFailures.length },
-      });
-    }
-
     return NextResponse.json({
       success: true,
-      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts. Voting-code SMS delivered to ${smsSent} of ${smsRecipients.length} voters${smsFailures.length ? `; ${smsFailures.length} delivery${smsFailures.length === 1 ? '' : 'ies'} failed` : ''}${newVotingCodes.length > smsRecipients.length ? `; ${newVotingCodes.length - smsRecipients.length} voter${newVotingCodes.length - smsRecipients.length === 1 ? '' : 's'} without a phone must use an authorized physical booth` : ''}.`,
+      message: `Imported ${voters.length} voters and provisioned ${branchAccounts.length} branch accounts. Voting-code SMS will be sent after Super Admin approval.`,
       voterCount: voters.length,
       branches: importedBranches,
       branchAccountCount: branchAccounts.length,
-      smsSent,
-      smsFailed: smsFailures.length,
     });
   } catch (error) {
     return NextResponse.json(

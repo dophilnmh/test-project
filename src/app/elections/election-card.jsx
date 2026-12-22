@@ -1407,7 +1407,7 @@ export default function ElectionCard({
               ))}
               <p className="mt-2 text-sm font-semibold">
                 {post.winner.status === 'tie'
-                  ? `TIE: ${post.winner.tiedCandidates.join(', ')}`
+                  ? `TIE - Rerun Required: ${post.winner.tiedCandidates.join(', ')}`
                   : post.winner.status === 'winner'
                     ? `WINNER: ${post.winner.name}`
                     : 'No votes recorded'}

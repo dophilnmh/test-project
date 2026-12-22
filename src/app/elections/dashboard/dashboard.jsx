@@ -3,6 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, BarChart3, CheckCircle2, ClipboardList, RefreshCw, Users, Vote } from 'lucide-react';
+import ElectionEndTimeAdjustment from '@/components/admin/ElectionEndTimeAdjustment';
+import ElectionDisputeWorkflow from '@/components/organizer/ElectionDisputeWorkflow';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
+import ElectionLiveDisplayLink from '@/components/admin/ElectionLiveDisplayLink';
 
 function Metric({ icon: Icon, label, value, detail }) {
   return (
@@ -41,6 +45,9 @@ export default function ElectionManagerDashboard({ role }) {
   const [error, setError] = useState('');
   const [turnoutError, setTurnoutError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [dashboardTab, setDashboardTab] = useState('overview');
+  const [notifications, setNotifications] = useState([]);
+  const [notificationError, setNotificationError] = useState('');
   const selected = elections.find((election) => String(election._id) === selectedId) || elections[0];
   const electionId = selected ? String(selected._id) : '';
   const branchScoped = ['branch_admin', 'branch_observer'].includes(role);
@@ -68,6 +75,24 @@ export default function ElectionManagerDashboard({ role }) {
     }, 30_000);
     return () => window.clearInterval(timer);
   }, [loadElections]);
+
+  useEffect(() => {
+    if (role !== 'superadmin') return undefined;
+    async function loadNotifications() {
+      try {
+        const response = await fetch('/api/elections/dispute-notifications', { cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load dispute notifications.');
+        setNotifications(data.notifications);
+        setNotificationError('');
+      } catch (loadError) {
+        setNotificationError(loadError.message);
+      }
+    }
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 10_000);
+    return () => window.clearInterval(timer);
+  }, [role]);
 
   useEffect(() => {
     if (!electionId) return undefined;
@@ -118,6 +143,37 @@ export default function ElectionManagerDashboard({ role }) {
           </div>
         </header>
 
+        {['superadmin', 'election_superadmin', 'organizer', 'branch_admin', 'branch_observer'].includes(role) ? (
+          <nav aria-label="Dashboard sections" className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setDashboardTab('overview')} aria-pressed={dashboardTab === 'overview'} className="rounded-lg border border-border px-3 py-2 text-sm">Overview</button>
+            <button type="button" onClick={() => setDashboardTab('disputes')} aria-pressed={dashboardTab === 'disputes'} className="rounded-lg border border-border px-3 py-2 text-sm">Disputes</button>
+            {['superadmin', 'election_superadmin', 'organizer', 'branch_admin'].includes(role) ? (
+              <button type="button" onClick={() => setDashboardTab('display')} aria-pressed={dashboardTab === 'display'} className="rounded-lg border border-border px-3 py-2 text-sm">Big Screen View</button>
+            ) : null}
+            {['election_superadmin', 'organizer'].includes(role) ? (
+              <button type="button" onClick={() => setDashboardTab('extension')} aria-pressed={dashboardTab === 'extension'} className="rounded-lg border border-border px-3 py-2 text-sm">Request Time Extension</button>
+            ) : null}
+          </nav>
+        ) : null}
+
+        {role === 'superadmin' ? (
+          <section className="rounded-2xl border border-border bg-card p-5">
+            <h2 className="font-bold">Dispute Notifications</h2>
+            {notificationError ? <p role="alert" className="mt-2 text-sm text-destructive">{notificationError}</p> : null}
+            {notifications.length ? (
+              <ul className="mt-2 space-y-2">
+                {notifications.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" className="text-left text-sm text-primary hover:underline" onClick={() => { setSelectedId(String(item.electionId)); setDashboardTab('disputes'); }}>
+                      Dispute sent - From: Election Organiser - {item.electionName} - {new Date(item.forwardedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : !notificationError ? <p className="mt-2 text-sm text-muted-foreground">No dispute notifications.</p> : null}
+          </section>
+        ) : null}
+
         {error ? <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</p> : null}
         {loading ? (
           <p role="status" className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">Loading your elections...</p>
@@ -127,6 +183,30 @@ export default function ElectionManagerDashboard({ role }) {
             <h2 className="mt-3 font-semibold">No elections available</h2>
             <p className="mt-1 text-sm text-muted-foreground">Elections assigned to your account will appear here.</p>
           </section>
+        ) : elections.length && dashboardTab === 'display' ? (
+          <div className="space-y-4">
+            <label className="block max-w-xs text-sm font-medium">Choose election
+              <select value={electionId} onChange={(event) => setSelectedId(event.target.value)} className="mt-1 block w-full rounded-lg border border-input bg-background px-3 py-2">
+                {elections.map((election) => <option key={election._id} value={String(election._id)}>{election.electionName}</option>)}
+              </select>
+            </label>
+            <ElectionLiveDisplayLink key={electionId} election={selected} />
+          </div>
+        ) : elections.length && dashboardTab === 'disputes' ? (
+          <div className="space-y-4">
+            <label className="block max-w-xs text-sm font-medium">Choose election
+              <select value={electionId} onChange={(event) => setSelectedId(event.target.value)} className="mt-1 block w-full rounded-lg border border-input bg-background px-3 py-2">
+                {elections.map((election) => <option key={election._id} value={String(election._id)}>{election.electionName}</option>)}
+              </select>
+            </label>
+            <ElectionDisputeWorkflow key={electionId} election={selected} role={role} />
+          </div>
+        ) : elections.length && dashboardTab === 'extension' ? (
+          <div className="space-y-4">
+            {elections.map((election) => (
+              <ElectionEndTimeAdjustment key={election._id} election={election} onRequested={loadElections} />
+            ))}
+          </div>
         ) : elections.length ? (
           <>
             <section className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
@@ -134,6 +214,9 @@ export default function ElectionManagerDashboard({ role }) {
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary">Selected election</p>
                 <h2 className="mt-1 text-xl font-bold">{selected.electionName}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{selected.cooperativeName} · {String(selected.lifecycleStatus || selected.status || 'draft').replaceAll('_', ' ')}</p>
+                {selected.electionEndAt ? (
+                  <p className="mt-1 text-sm text-muted-foreground">Ends: {formatEastAfricaDateTime(selected.electionEndAt)} · refreshes every 30 seconds</p>
+                ) : null}
               </div>
               <label className="w-full text-sm font-medium sm:max-w-xs">
                 Choose election

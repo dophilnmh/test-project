@@ -89,6 +89,7 @@ const voterSchema = new Schema(
     encryptedVotingCode: { type: String, default: undefined, select: false },
     votedPosts: { type: [String], default: [] },
     abstainedPosts: { type: [String], default: [] },
+    skippedPosts: { type: [String], default: [] },
     ballotOpenedAt: { type: Date, default: null },
     receiptHash: { type: String, default: undefined, select: false },
     encryptedReceipt: { type: String, default: undefined, select: false },

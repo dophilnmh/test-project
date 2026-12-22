@@ -7,7 +7,7 @@ import { voterProgressArrayFilter, voterProgressConditions } from './electionBal
 const require = createRequire(import.meta.url);
 const castArrayFilters = require('mongoose/lib/helpers/update/castArrayFilters');
 
-for (const field of ['votedPosts', 'abstainedPosts']) {
+for (const field of ['votedPosts', 'abstainedPosts', 'skippedPosts']) {
   test(`casts the ${field} array filter without adding voter schema defaults`, () => {
     const now = new Date('2027-01-10T10:00:00Z');
     const conditions = voterProgressConditions(
@@ -32,8 +32,26 @@ for (const field of ['votedPosts', 'abstainedPosts']) {
         { 'voter.votingSessionExpiresAt': { $gt: now } },
         { 'voter.votedPosts': { $ne: 'secretary' } },
         { 'voter.abstainedPosts': { $ne: 'secretary' } },
-        { $or: [{ 'voter.votedPosts': 'chair' }, { 'voter.abstainedPosts': 'chair' }] },
+        { $or: [{ 'voter.votedPosts': 'chair' }, { 'voter.abstainedPosts': 'chair' }, { 'voter.skippedPosts': 'chair' }] },
       ],
     }]);
   });
 }
+
+test('casts completing a skipped post while clearing its temporary skip', () => {
+  const now = new Date('2027-01-10T10:00:00Z');
+  const conditions = voterProgressConditions([{ _id: 'chair' }], 0, 'chair');
+  const filter = voterProgressArrayFilter('member-1', 'session-hash', now, conditions);
+  const query = Election.updateOne(
+    { voters: { $elemMatch: { membershipId: 'member-1', $and: conditions } } },
+    {
+      $addToSet: { 'voters.$[voter].votedPosts': 'chair' },
+      $pull: { 'voters.$[voter].skippedPosts': 'chair' },
+    },
+    { arrayFilters: [filter] }
+  );
+  query.cast(Election);
+  castArrayFilters(query);
+  assert.equal(query.getUpdate().$pull['voters.$[voter].skippedPosts'], 'chair');
+  assert.equal(query.getUpdate().$addToSet['voters.$[voter].votedPosts'], 'chair');
+});

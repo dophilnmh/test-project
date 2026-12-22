@@ -347,7 +347,7 @@ export default function ElectionResultsPanel({ elections }) {
                       {post.winner.status === 'winner'
                         ? `Winner: ${post.winner.name}`
                         : post.winner.status === 'tie'
-                          ? `Tie: ${post.winner.tiedCandidates.join(', ')}`
+                          ? `TIE - Rerun Required: ${post.winner.tiedCandidates.join(', ')}`
                           : 'No votes'}
                     </span>
                   </div>

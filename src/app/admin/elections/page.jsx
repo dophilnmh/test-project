@@ -7,9 +7,10 @@ import ElectionDisputePanel from '@/components/organizer/ElectionDisputePanel';
 import ElectionVoterDirectory from '@/components/admin/ElectionVoterDirectory';
 import {
   canApplyElectionEndTimeAdjustment,
+  calculateExtendedEndTime,
   isElectionEnded,
 } from '@/lib/electionEndTime';
-import { formatEastAfricaDateTime, parseDateTime, toEastAfricaDateTimeLocal } from '@/lib/dateTime';
+import { formatEastAfricaDateTime } from '@/lib/dateTime';
 
 const EMPTY_PACKAGE = {
   name: '',
@@ -178,11 +179,50 @@ export default function ElectionAdminPage() {
     }
   }
 
+  async function reviewDispute(dispute, status) {
+    let resolution = '';
+    if (['resolved', 'rejected'].includes(status)) {
+      resolution =
+        window.prompt(
+          status === 'resolved'
+            ? 'Enter the resolution and decision for this dispute:'
+            : 'Enter the reason for rejecting this dispute:'
+        ) || '';
+      if (resolution.trim().length < 5) return;
+    } else if (!window.confirm('Mark this dispute as under review?')) {
+      return;
+    }
+
+    const busyId = `dispute:${dispute._id}`;
+    setBusy(busyId);
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(
+        await fetch(
+          `/api/elections/${dispute.electionId}/disputes/${dispute._id}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status, resolution }),
+          }
+        )
+      );
+      setNotice(data.message || 'Dispute review saved.');
+      await loadData();
+    } catch (reviewError) {
+      setError(reviewError.message || 'Unable to review this dispute.');
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function reviewEndTimeAdjustment(
     election,
     adjustment,
     action,
-    adjustedEndAt
+    duration,
+    unit
   ) {
     let reviewNote = '';
     if (action === 'reject') {
@@ -190,9 +230,9 @@ export default function ElectionAdminPage() {
         window.prompt('Enter the reason for rejecting this end-time adjustment:') || '';
       if (!reviewNote.trim()) return;
     } else {
-      const newEndAt = parseDateTime(adjustedEndAt);
+      const newEndAt = calculateExtendedEndTime(election.electionEndAt, Number(duration), unit);
       if (!newEndAt) {
-        setError('Choose a valid new election end date and time.');
+        setError('Enter a positive whole number of minutes or hours.');
         return;
       }
       if (
@@ -201,46 +241,6 @@ export default function ElectionAdminPage() {
         )
       ) {
         return;
-      }
-    }
-
-    async function reviewDispute(dispute, status) {
-      let resolution = '';
-      if (['resolved', 'rejected'].includes(status)) {
-        resolution =
-          window.prompt(
-            status === 'resolved'
-              ? 'Enter the resolution and decision for this dispute:'
-              : 'Enter the reason for rejecting this dispute:'
-          ) || '';
-        if (resolution.trim().length < 5) return;
-      } else if (
-        !window.confirm('Mark this dispute as under review?')
-      ) {
-        return;
-      }
-
-      const busyId = `dispute:${dispute._id}`;
-      setBusy(busyId);
-      setError('');
-      setNotice('');
-      try {
-        const data = await readJson(
-          await fetch(
-            `/api/elections/${dispute.electionId}/disputes/${dispute._id}`,
-            {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ status, resolution }),
-            }
-          )
-        );
-        setNotice(data.message || 'Dispute review saved.');
-        await loadData();
-      } catch (reviewError) {
-        setError(reviewError.message || 'Unable to review this dispute.');
-      } finally {
-        setBusy('');
       }
     }
 
@@ -258,7 +258,7 @@ export default function ElectionAdminPage() {
             action,
             reviewNote,
             ...(action === 'approve'
-              ? { adjustedEndAt: parseDateTime(adjustedEndAt).toISOString() }
+              ? { approvedDuration: Number(duration), approvedUnit: unit, expectedEndAt: election.electionEndAt }
               : {}),
           }),
         })
@@ -475,10 +475,13 @@ export default function ElectionAdminPage() {
                 const requestBusyId = `${election._id}:${adjustment._id}`;
                 const requestedAt =
                   adjustment.requestedAt || adjustment.createdAt;
-                const selectedEndAt =
-                  reviewEndAt[adjustment._id] ??
-                  toEastAfricaDateTimeLocal(adjustment.requestedEndAt);
-                const proposedEndAt = parseDateTime(selectedEndAt);
+                const selected = reviewEndAt[adjustment._id] || {
+                  duration: adjustment.requestedDuration || '',
+                  unit: adjustment.durationUnit || 'minutes',
+                };
+                const proposedEndAt = calculateExtendedEndTime(
+                  election.electionEndAt, Number(selected.duration), selected.unit
+                );
                 const eligibleForApproval =
                   adjustment.status === 'pending' &&
                   proposedEndAt &&
@@ -530,22 +533,39 @@ export default function ElectionAdminPage() {
                           </p>
                         ) : null}
                         {adjustment.status === 'pending' ? (
-                          <label className="mt-3 block max-w-sm text-sm">
-                            Final end date and time if approved (EAT, UTC+3)
+                          <div className="mt-3 flex max-w-sm gap-2">
+                          <label className="block flex-1 text-sm">
+                            Additional time
                             <input
-                              type="datetime-local"
+                              type="number"
                               required
-                              min={toEastAfricaDateTimeLocal(new Date())}
-                              value={selectedEndAt}
+                              min="1"
+                              step="1"
+                              value={selected.duration}
                               onChange={(event) =>
                                 setReviewEndAt((current) => ({
                                   ...current,
-                                  [adjustment._id]: event.target.value,
+                                  [adjustment._id]: { ...selected, duration: event.target.value },
                                 }))
                               }
                               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2"
                             />
                           </label>
+                          <label className="block text-sm">
+                            Unit
+                            <select
+                              value={selected.unit}
+                              onChange={(event) => setReviewEndAt((current) => ({
+                                ...current,
+                                [adjustment._id]: { ...selected, unit: event.target.value },
+                              }))}
+                              className="mt-1 block rounded-lg border border-input bg-background px-3 py-2"
+                            >
+                              <option value="minutes">Minutes</option>
+                              <option value="hours">Hours</option>
+                            </select>
+                          </label>
+                          </div>
                         ) : null}
                         {adjustment.notificationError ? (
                           <p className="mt-2 text-xs text-destructive">
@@ -563,7 +583,8 @@ export default function ElectionAdminPage() {
                                 election,
                                 adjustment,
                                 'approve',
-                                selectedEndAt
+                                selected.duration,
+                                selected.unit
                               )
                             }
                             className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"

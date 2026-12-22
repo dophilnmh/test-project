@@ -75,14 +75,15 @@ export function calculateElectionResults(election, groupedVotes, branchName) {
         (total, candidate) => total + candidate.votes,
         0
       );
-      const totalDidNotVote = voters.filter(
-        (voter) => !hasSubmittedBallot(voter)
+      const postId = String(post._id);
+      const totalAbstained = voters.filter((voter) =>
+        (voter.abstainedPosts || []).map(String).includes(postId)
+      ).length;
+      const totalDidNotVote = voters.filter((voter) =>
+        !(voter.votedPosts || []).map(String).includes(postId) &&
+        !(voter.abstainedPosts || []).map(String).includes(postId)
       ).length;
       const totalVoted = totalVotesCast;
-      const totalAbstained = Math.max(
-        0,
-        voters.length - totalDidNotVote - totalVoted
-      );
       const candidates = candidateResults.map((candidate) => ({
         ...candidate,
         percentage: totalVotesCast

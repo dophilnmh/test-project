@@ -36,7 +36,7 @@ export async function GET() {
         )
         .sort({ createdAt: -1 })
         .lean(),
-      ElectionDispute.find({})
+      ElectionDispute.find({ workflowStage: { $in: [null, 'superadmin'] } })
         .sort({ createdAt: -1 })
         .lean(),
     ]);

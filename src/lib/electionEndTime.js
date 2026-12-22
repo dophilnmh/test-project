@@ -8,6 +8,20 @@ export function isElectionEnded(election, now = new Date()) {
   );
 }
 
+export function calculateExtendedEndTime(endAt, duration, unit) {
+  const end = new Date(endAt || NaN);
+  if (
+    Number.isNaN(end.getTime()) ||
+    !Number.isSafeInteger(duration) ||
+    duration < 1 ||
+    !['minutes', 'hours'].includes(unit)
+  ) return null;
+  const milliseconds = duration * (unit === 'hours' ? 60 : 1) * 60_000;
+  if (!Number.isSafeInteger(milliseconds)) return null;
+  const result = new Date(end.getTime() + milliseconds);
+  return Number.isNaN(result.getTime()) || result <= end ? null : result;
+}
+
 export function getElectionEndTimeAdjustmentWindow(
   election,
   now = new Date()

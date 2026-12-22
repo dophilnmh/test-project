@@ -15,11 +15,18 @@ export const hasSubmittedBallot = (voter) =>
     voter?.votedPosts?.length || voter?.abstainedPosts?.length
   );
 
-export function getNextUnansweredPostIndex(posts, votedPostIds, skippedPostIds) {
+export function getNextUnansweredPostIndex(posts, votedPostIds, abstainedPostIds, skippedPostIds) {
   const completedPostIds = new Set(
-    [...(votedPostIds || []), ...(skippedPostIds || [])].map(String)
+    [...(votedPostIds || []), ...(abstainedPostIds || [])].map(String)
   );
-  return (posts || []).findIndex(
+  const skipped = new Set((skippedPostIds || []).map(String));
+  const untouched = (posts || []).findIndex(
+    (post) => {
+      const id = String(post?._id || post?.id || '');
+      return !completedPostIds.has(id) && !skipped.has(id);
+    }
+  );
+  return untouched >= 0 ? untouched : (posts || []).findIndex(
     (post) => !completedPostIds.has(String(post?._id || post?.id || ''))
   );
 }

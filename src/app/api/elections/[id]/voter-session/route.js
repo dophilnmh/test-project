@@ -78,6 +78,7 @@ function ballotData(election, voter) {
     },
     votedPostIds: voter.votedPosts || [],
     abstainedPostIds: voter.abstainedPosts || [],
+    skippedPostIds: voter.skippedPosts || [],
     ...(ballotComplete && voter.receiptIssuedAt
       ? {
           receiptNumber: decryptElectionSecret(voter.encryptedReceipt),

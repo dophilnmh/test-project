@@ -61,6 +61,12 @@ export async function POST(req, { params }) {
         { status: 403 }
       );
     }
+    if (election.voterRegisterStatus !== 'approved') {
+      return NextResponse.json(
+        { success: false, message: 'The voter register must be approved before voting codes can be sent.' },
+        { status: 409 }
+      );
+    }
 
     const now = new Date();
     await syncElectionSchedule(election, now);

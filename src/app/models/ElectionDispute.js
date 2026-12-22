@@ -30,8 +30,15 @@ const electionDisputeSchema = new Schema(
       index: true,
     },
     filedById: { type: String, default: '' },
-    filedByEmail: { type: String, required: true, trim: true, lowercase: true },
+    filedByEmail: { type: String, default: '', trim: true, lowercase: true },
     filedByRole: { type: String, required: true, trim: true },
+    branchName: { type: String, default: '', trim: true },
+    workflowStage: {
+      type: String,
+      enum: ['observer', 'branch_admin', 'organizer', 'superadmin'],
+      default: undefined,
+    },
+    forwardedAt: { type: Date, default: null },
     title: { type: String, required: true, trim: true, maxlength: 150 },
     category: {
       type: String,
@@ -63,6 +70,7 @@ const electionDisputeSchema = new Schema(
 
 electionDisputeSchema.index({ status: 1, createdAt: -1 });
 electionDisputeSchema.index({ electionId: 1, createdAt: -1 });
+electionDisputeSchema.index({ workflowStage: 1, forwardedAt: -1 });
 
 export default mongoose.models.ElectionDispute ||
   mongoose.model('ElectionDispute', electionDisputeSchema);

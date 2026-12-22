@@ -11,6 +11,7 @@ import {
   isElectionSuperAdmin,
   isPlatformOwner,
 } from '@/lib/elections';
+import { canViewDispute } from '@/lib/electionDisputeWorkflow';
 
 function safeFileName(value) {
   return String(value || 'evidence').replace(/[^\w.-]/g, '_').slice(-120);
@@ -51,7 +52,7 @@ export async function GET(request, { params }) {
     if (
       !isPlatformOwner(session.user) &&
       !(
-        session.user.role === 'election_superadmin' &&
+        ['election_superadmin', 'organizer'].includes(session.user.role) &&
         isElectionSuperAdmin(session.user, election)
       )
     ) {
@@ -64,11 +65,17 @@ export async function GET(request, { params }) {
     const dispute = await ElectionDispute.findOne({
       _id: disputeId,
       electionId: election._id,
-    }).select('_id');
+    }).select('_id workflowStage branchName');
     if (!dispute) {
       return Response.json(
         { success: false, message: 'Dispute not found.' },
         { status: 404 }
+      );
+    }
+    if (!canViewDispute(session.user, election, dispute)) {
+      return Response.json(
+        { success: false, message: 'You cannot access evidence for this dispute.' },
+        { status: 403 }
       );
     }
 

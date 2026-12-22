@@ -7,6 +7,9 @@ import ElectionVote from '@/app/models/ElectionVote';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import { isPlatformOwner } from '@/lib/elections';
 import { getVoterRegisterFingerprint } from '@/lib/electionVoterRegister';
+import { decryptElectionSecret } from '@/lib/electionSecurity';
+import { deliverApprovedVoterCodes } from '@/lib/electionVoterCodeDelivery';
+import { sendSmsSafe } from '@/lib/sms';
 
 async function requirePlatformOwner() {
   const session = await auth();
@@ -36,7 +39,7 @@ export async function GET(_, { params }) {
     await connect();
     const election = await Election.findById(id)
       .select(
-        'electionName physicalVotingEnabled voterRegisterStatus voterRegisterFingerprint voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote voters.name voters.membershipId voters.branch voters.className voters.identityNumber'
+        'electionName updatedAt physicalVotingEnabled voterRegisterStatus voterRegisterFingerprint voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote voters.name voters.membershipId voters.branch voters.className voters.identityNumber voters.phone'
       )
       .lean();
     if (!election) {
@@ -57,6 +60,7 @@ export async function GET(_, { params }) {
         reviewedAt: election.voterRegisterReviewedAt,
         reviewedBy: election.voterRegisterReviewedBy,
         reviewNote: election.voterRegisterReviewNote,
+        version: election.updatedAt,
         fingerprintMatches,
         voters: election.voters.map((voter) => ({
           name: voter.name,
@@ -64,6 +68,7 @@ export async function GET(_, { params }) {
           branch: voter.branch || '',
           className: voter.className || '',
           identityNumber: voter.identityNumber || '',
+          phone: voter.phone || '',
         })),
       },
     });
@@ -91,6 +96,13 @@ export async function PATCH(request, { params }) {
     const body = await request.json();
     const status = String(body?.status || '').trim();
     const reviewNote = String(body?.reviewNote || '').trim();
+    const version = new Date(body?.version || '');
+    if (Number.isNaN(version.getTime())) {
+      return NextResponse.json(
+        { success: false, message: 'Reload the voter register before reviewing it.' },
+        { status: 400 }
+      );
+    }
     if (!['approved', 'rejected'].includes(status)) {
       return NextResponse.json(
         { success: false, message: 'Choose approved or rejected.' },
@@ -142,28 +154,55 @@ export async function PATCH(request, { params }) {
       );
     }
     const fingerprint = getVoterRegisterFingerprint(election.voters);
-    const record = await Election.findOneAndUpdate(
-      {
-        _id: id,
-        voterRegisterStatus: { $in: ['pending_review', 'rejected'] },
-        voterRegisterFingerprint: fingerprint,
-        status: { $nin: ['activated', 'completed'] },
-        votingStatus: 'closed',
+    const filter = {
+      _id: id,
+      updatedAt: version,
+      voterRegisterStatus: { $in: ['pending_review', 'rejected'] },
+      voterRegisterFingerprint: fingerprint,
+      status: { $nin: ['activated', 'completed'] },
+      votingStatus: 'closed',
+    };
+    const update = {
+      $set: {
+        voterRegisterStatus: status,
+        voterRegisterReviewedAt: new Date(),
+        voterRegisterReviewedBy: String(
+          authContext.user.email || authContext.user.id || ''
+        ),
+        voterRegisterReviewNote:
+          reviewNote ||
+          'Compared against the institution’s official roster and approved.',
       },
-      {
-        $set: {
-          voterRegisterStatus: status,
-          voterRegisterReviewedAt: new Date(),
-          voterRegisterReviewedBy: String(
-            authContext.user.email || authContext.user.id || ''
-          ),
-          voterRegisterReviewNote:
-            reviewNote ||
-            'Compared against the institution’s official roster and approved.',
-        },
-      },
-      { new: true }
-    ).select('voterRegisterStatus voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote');
+    };
+    const dbSession = await mongoose.startSession();
+    let record;
+    try {
+      await dbSession.withTransaction(async () => {
+        record = await Election.findOneAndUpdate(
+          filter,
+          update,
+          { new: true, session: dbSession }
+        ).select('electionName voterRegisterStatus voterRegisterReviewedAt voterRegisterReviewedBy voterRegisterReviewNote voters.name voters.membershipId voters.phone +voters.encryptedVotingCode');
+        if (!record) return;
+        await ElectionAuditLog.create(
+          [{
+            electionId: id,
+            actorId: String(authContext.user.id || ''),
+            actorEmail: String(authContext.user.email || ''),
+            actorRole: String(authContext.user.role || ''),
+            action: `voter_register_${status}`,
+            details:
+              status === 'approved'
+                ? 'Voter register was checked against the institution’s official roster and approved.'
+                : 'Voter register was rejected pending correction.',
+            metadata: { reviewNote: record.voterRegisterReviewNote },
+          }],
+          { session: dbSession }
+        );
+      });
+    } finally {
+      await dbSession.endSession();
+    }
     if (!record) {
       return NextResponse.json(
         {
@@ -174,22 +213,47 @@ export async function PATCH(request, { params }) {
       );
     }
 
-    await ElectionAuditLog.create({
-      electionId: id,
-      actorId: String(authContext.user.id || ''),
-      actorEmail: String(authContext.user.email || ''),
-      actorRole: String(authContext.user.role || ''),
-      action: `voter_register_${status}`,
-      details:
-        status === 'approved'
-          ? 'Voter register was checked against the institution’s official roster and approved.'
-          : 'Voter register was rejected pending correction.',
-      metadata: { reviewNote: record.voterRegisterReviewNote },
-    });
+    let delivery;
+    let deliveryAuditError = '';
+    if (status === 'approved') {
+      const votingUrl = new URL(
+        `/elections/${record._id}/vote`,
+        process.env.NEXTAUTH_URL || new URL(request.url).origin
+      ).toString();
+      delivery = await deliverApprovedVoterCodes({
+        voters: record.voters,
+        electionName: record.electionName,
+        votingUrl,
+        decryptCode: decryptElectionSecret,
+        sendSms: sendSmsSafe,
+      });
+      try {
+        await ElectionAuditLog.create({
+          electionId: id,
+          actorId: String(authContext.user.id || ''),
+          actorEmail: String(authContext.user.email || ''),
+          actorRole: String(authContext.user.role || ''),
+          action: 'voter_codes_sms_sent',
+          details: `Voting-code SMS delivery succeeded for ${delivery.sent} voters; ${delivery.failed.length} failed and ${delivery.skipped} had no valid phone.`,
+          metadata: { smsSent: delivery.sent, smsFailed: delivery.failed.length, failedMembershipIds: delivery.failed, smsSkipped: delivery.skipped },
+        });
+      } catch (error) {
+        console.error('Unable to record voting-code SMS delivery:', error);
+        deliveryAuditError = ' The SMS delivery audit record could not be saved.';
+      }
+    }
     return NextResponse.json({
       success: true,
-      message: `Voter register ${status}.`,
-      register: record,
+      message: delivery
+        ? `Voter register approved. SMS sent to ${delivery.sent} voters; ${delivery.failed.length} failed and ${delivery.skipped} had no valid phone. Failed deliveries can be retried from the voter directory.${deliveryAuditError}`
+        : 'Voter register rejected.',
+      delivery,
+      register: {
+        status: record.voterRegisterStatus,
+        reviewedAt: record.voterRegisterReviewedAt,
+        reviewedBy: record.voterRegisterReviewedBy,
+        reviewNote: record.voterRegisterReviewNote,
+      },
     });
   } catch (error) {
     return NextResponse.json(

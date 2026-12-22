@@ -256,20 +256,32 @@ describe('getNextUnansweredPostIndex', () => {
     });
   });
 
-  it('treats skipped posts as completed for sequential progress', () => {
+  it('treats abstained posts as completed for sequential progress', () => {
     assert.equal(
       getNextUnansweredPostIndex(posts, ['chair'], ['secretary', 'treasurer']),
       3
     );
   });
 
-  it('returns -1 once all posts are voted or skipped', () => {
+  it('returns -1 once all posts are voted or abstained', () => {
     assert.equal(
       getNextUnansweredPostIndex(
         posts,
         ['chair', 'treasurer'],
         ['secretary', 'organizer']
       ),
+      -1
+    );
+  });
+
+  it('moves past skipped posts but returns to them when other posts are addressed', () => {
+    assert.equal(getNextUnansweredPostIndex(posts, [], [], ['chair']), 1);
+    assert.equal(
+      getNextUnansweredPostIndex(posts, ['secretary', 'treasurer'], ['organizer'], ['chair']),
+      0
+    );
+    assert.equal(
+      getNextUnansweredPostIndex(posts, ['chair', 'secretary', 'treasurer'], ['organizer'], ['chair']),
       -1
     );
   });

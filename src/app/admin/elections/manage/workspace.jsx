@@ -776,8 +776,8 @@ export default function ElectionWorkspace({
                       <ol className="mt-2 list-inside list-decimal space-y-1 text-sm text-muted-foreground">
                         <li>Your submission is tracked as Pending until reviewed.</li>
                         <li>
-                          The Super Admin checks eligibility and sets the final
-                          end date and time, or declines with a note.
+                          The Super Admin checks eligibility and adds minutes or
+                          hours to the end time, or declines with a note.
                         </li>
                         <li>
                           You receive the decision by email; request history

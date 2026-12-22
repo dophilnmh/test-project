@@ -24,6 +24,7 @@ function electionSummary(election, user) {
     electionName: election.electionName,
     cooperativeName: election.cooperativeName,
     electionDate: election.electionDate,
+    electionEndAt: election.electionEndAt,
     status: election.status,
     votingStatus: election.votingStatus,
     physicalVotingEnabled: election.physicalVotingEnabled,

@@ -118,7 +118,7 @@ export default function PublicElectionResults({ electionId }) {
                       }`}
                     >
                       {post.winner.status === 'tie'
-                        ? 'TIE — BOARD DECISION / RE-RUN'
+                        ? 'TIE - Rerun Required'
                         : post.winner.status === 'winner'
                           ? `WINNER: ${post.winner.name}`
                           : 'NO VOTES RECORDED'}
@@ -145,7 +145,7 @@ export default function PublicElectionResults({ electionId }) {
                   {post.winner.status === 'tie' ? (
                     <p className="text-sm text-amber-700 dark:text-amber-300">
                       Tied candidates: {post.winner.tiedCandidates.join(', ')}.
-                      A re-run or Board decision is required.
+                      A rerun is required.
                     </p>
                   ) : null}
                 </section>

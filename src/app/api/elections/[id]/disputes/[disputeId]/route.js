@@ -7,14 +7,15 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import ElectionDispute from '@/app/models/ElectionDispute';
 import { getRequestMetadata } from '@/lib/activityLog';
 import { isPlatformOwner } from '@/lib/elections';
+import { canViewDispute, nextDisputeStage } from '@/lib/electionDisputeWorkflow';
 
 export async function PATCH(request, { params }) {
   try {
     const session = await auth();
-    if (!session?.user || !isPlatformOwner(session.user)) {
+    if (!session?.user) {
       return NextResponse.json(
-        { success: false, message: 'Platform Super Admin access required.' },
-        { status: session?.user ? 403 : 401 }
+        { success: false, message: 'Authentication required.' },
+        { status: 401 }
       );
     }
 
@@ -30,6 +31,79 @@ export async function PATCH(request, { params }) {
     }
 
     const body = await request.json();
+    if (['forward', 'set_status'].includes(body?.action)) {
+      await connect();
+      const election = await Election.findById(id).select('_id electionSuperAdminId electionSuperAdminEmail').lean();
+      const existing = election && await ElectionDispute.findOne({
+        _id: disputeId, electionId: id,
+      }).lean();
+      if (!election || !existing) {
+        return NextResponse.json({ success: false, message: 'Dispute not found.' }, { status: 404 });
+      }
+      if (!canViewDispute(session.user, election, existing)) {
+        return NextResponse.json({ success: false, message: 'You cannot access this dispute.' }, { status: 403 });
+      }
+      const nextStage = body.action === 'forward'
+        ? nextDisputeStage(session.user, election, existing)
+        : null;
+      if (body.action === 'forward' && !nextStage) {
+        return NextResponse.json({ success: false, message: 'This dispute cannot be forwarded by your account.' }, { status: 409 });
+      }
+      if (body.action === 'set_status' && !['under_review', 'resolved'].includes(body.status)) {
+        return NextResponse.json({ success: false, message: 'Choose Solving or Solved.' }, { status: 400 });
+      }
+      const filter = {
+        _id: disputeId,
+        electionId: id,
+        workflowStage: existing.workflowStage || null,
+        status: existing.status,
+      };
+      const changes = body.action === 'forward'
+        ? { workflowStage: nextStage, forwardedAt: new Date() }
+        : {
+            status: body.status,
+            reviewedById: String(session.user.id || ''),
+            reviewedByEmail: String(session.user.email || '').trim().toLowerCase(),
+            reviewedAt: new Date(),
+          };
+      const dbSession = await mongoose.startSession();
+      let updated;
+      try {
+        await dbSession.withTransaction(async () => {
+          updated = await ElectionDispute.findOneAndUpdate(filter, { $set: changes }, { new: true, session: dbSession });
+          if (!updated) return;
+          await ElectionAuditLog.create([{
+            electionId: id,
+            actorId: String(session.user.id || ''),
+            actorEmail: String(session.user.email || '').trim().toLowerCase(),
+            actorRole: String(session.user.role || ''),
+            action: body.action === 'forward' ? 'election_dispute_forwarded' : `election_dispute_${body.status}`,
+            details: body.action === 'forward'
+              ? `Dispute forwarded from ${existing.workflowStage} to ${nextStage}.`
+              : `Dispute marked ${body.status}.`,
+            metadata: { disputeId, from: existing.workflowStage || '', to: nextStage || '', status: updated.status },
+            ...getRequestMetadata(request),
+          }], { session: dbSession });
+        });
+      } finally {
+        await dbSession.endSession();
+      }
+      if (!updated) {
+        return NextResponse.json({ success: false, message: 'This dispute changed. Refresh and try again.' }, { status: 409 });
+      }
+      return NextResponse.json({
+        success: true,
+        message: body.action === 'forward' ? 'Dispute forwarded.' : 'Dispute status updated.',
+        dispute: updated,
+      });
+    }
+
+    if (!isPlatformOwner(session.user)) {
+      return NextResponse.json(
+        { success: false, message: 'Platform Super Admin access required.' },
+        { status: 403 }
+      );
+    }
     const status = String(body?.status || '').trim();
     const resolution = String(body?.resolution || '').trim();
     if (
@@ -60,6 +134,7 @@ export async function PATCH(request, { params }) {
           {
             _id: disputeId,
             electionId: election._id,
+            workflowStage: { $in: [null, 'superadmin'] },
             status: { $in: ['open', 'under_review'] },
           },
           {
