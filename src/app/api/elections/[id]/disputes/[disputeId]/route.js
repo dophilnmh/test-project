@@ -5,9 +5,50 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import ElectionDispute from '@/app/models/ElectionDispute';
+import ElectionDisputeEvidence from '@/app/models/ElectionDisputeEvidence';
 import { getRequestMetadata } from '@/lib/activityLog';
 import { isPlatformOwner } from '@/lib/elections';
 import { canViewDispute, nextDisputeStage } from '@/lib/electionDisputeWorkflow';
+
+export async function DELETE(request, { params }) {
+  try {
+    const session = await auth();
+    if (!session?.user) return NextResponse.json({ success: false, message: 'Authentication required.' }, { status: 401 });
+    const { id, disputeId } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(disputeId)) {
+      return NextResponse.json({ success: false, message: 'Invalid election or dispute ID.' }, { status: 400 });
+    }
+    await connect();
+    const election = await Election.findById(id).select('_id electionSuperAdminId electionSuperAdminEmail').lean();
+    const dispute = election && await ElectionDispute.findOne({ _id: disputeId, electionId: id }).lean();
+    if (!dispute) return NextResponse.json({ success: false, message: 'Dispute not found.' }, { status: 404 });
+    if (!canViewDispute(session.user, election, dispute)) {
+      return NextResponse.json({ success: false, message: 'You cannot access this dispute.' }, { status: 403 });
+    }
+    const dbSession = await mongoose.startSession();
+    let deleted;
+    try {
+      await dbSession.withTransaction(async () => {
+        deleted = await ElectionDispute.findOneAndDelete({ _id: disputeId, electionId: id, workflowStage: dispute.workflowStage || null, status: dispute.status }, { session: dbSession });
+        if (!deleted) return;
+        await ElectionDisputeEvidence.deleteMany({ electionId: id, disputeId }, { session: dbSession });
+        await ElectionAuditLog.create([{
+          electionId: id, actorId: String(session.user.id || ''),
+          actorEmail: String(session.user.email || '').trim().toLowerCase(),
+          actorRole: String(session.user.role || ''), action: 'election_dispute_deleted',
+          details: 'Dispute and its evidence deleted.', metadata: { disputeId },
+          ...getRequestMetadata(request),
+        }], { session: dbSession });
+      });
+    } finally {
+      await dbSession.endSession();
+    }
+    if (!deleted) return NextResponse.json({ success: false, message: 'This dispute changed. Refresh and try again.' }, { status: 409 });
+    return NextResponse.json({ success: true, message: 'Dispute deleted.' });
+  } catch (error) {
+    return NextResponse.json({ success: false, message: error.message || 'Unable to delete this dispute.' }, { status: 500 });
+  }
+}
 
 export async function PATCH(request, { params }) {
   try {

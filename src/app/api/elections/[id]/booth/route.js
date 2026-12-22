@@ -38,7 +38,7 @@ function ballotData(election, voter) {
   return {
     success: true,
     boothSession: true,
-    voter: { name: voter.name },
+    voter: { name: voter.name, membershipId: voter.membershipId },
     election: {
       name: election.electionName,
       posts: election.posts.map((post) => ({
@@ -151,7 +151,7 @@ export async function POST(req, { params }) {
 
     await connect();
     const election = await Election.findById(id).select(
-      '+voters.votedPosts +voters.abstainedPosts +voters.boothAccessCodeFingerprint physicalVotingEnabled status votingStatus electionStartAt electionEndAt electionDate lifecycleStatus openedAt closedAt'
+      '+voters.boothAccessCodeFingerprint'
     );
     if (!election) {
       return NextResponse.json(
@@ -179,7 +179,7 @@ export async function POST(req, { params }) {
     const branchName = String(session.user.branchName || '').trim().toLowerCase();
     const voter = election.voters.find(
       (item) =>
-        item.membershipId.toLowerCase() === membershipId.toLowerCase() &&
+        String(item.membershipId || '').toLowerCase() === membershipId.toLowerCase() &&
         normalizeVoterName(item.name) === normalizeVoterName(fullName) &&
         String(item.className || '').trim().toLowerCase() ===
           className.toLowerCase() &&
@@ -321,7 +321,7 @@ export async function PUT(req, { params }) {
       );
     }
     const election = await Election.findById(id).select(
-      '+voters.boothAccessCodeHash +voters.boothAccessCodeFingerprint +voters.boothAccessCodeExpiresAt +voters.votedPosts +voters.abstainedPosts +voters.receiptHash +voters.encryptedReceipt +voters.receiptIssuedAt physicalVotingEnabled status votingStatus electionStartAt electionEndAt electionDate lifecycleStatus openedAt closedAt electionName posts'
+      '+voters.boothAccessCodeHash +voters.boothAccessCodeFingerprint +voters.boothAccessCodeExpiresAt +voters.receiptHash +voters.encryptedReceipt'
     );
     if (!election) {
       return NextResponse.json(

@@ -15,7 +15,7 @@ import { decryptElectionSecret } from '@/lib/electionSecurity';
 import { provisionVoterCode } from '@/lib/electionAccounts';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
 import { markVoterRegisterPendingReview, saveVoterRegisterBeforeStart } from '@/lib/electionVoterRegister';
-import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
+import { electionRegistrationClosedMessage, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
 
 function safeVoter(
   voter,
@@ -153,7 +153,7 @@ export async function POST(req, { params }) {
     }
     if (action === 'add' && isCandidateRegistrationClosed(election)) {
       return NextResponse.json(
-        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { success: false, message: electionRegistrationClosedMessage(election) },
         { status: 409 }
       );
     }

@@ -13,7 +13,7 @@ import {
   normalizeEmail,
 } from '@/lib/elections';
 import {
-  ELECTION_IN_PROGRESS_MESSAGE,
+  electionRegistrationClosedMessage,
   getElectionVotingWindow,
   isCandidateRegistrationClosed,
   syncElectionSchedule,
@@ -51,7 +51,7 @@ export async function GET(_, { params }) {
     await syncElectionSchedule(election);
     if (isCandidateRegistrationClosed(election)) {
       return NextResponse.json(
-        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { success: false, message: electionRegistrationClosedMessage(election) },
         { status: 409 }
       );
     }
@@ -144,7 +144,7 @@ export async function POST(req, { params }) {
     await syncElectionSchedule(election, now);
     if (isCandidateRegistrationClosed(election, now)) {
       return NextResponse.json(
-        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { success: false, message: electionRegistrationClosedMessage(election, now) },
         { status: 409 }
       );
     }
@@ -235,14 +235,14 @@ export async function POST(req, { params }) {
     ).lean();
     if (!updatedElection) {
       const currentElection = await Election.findById(id).select(
-        'electionDate electionStartAt votingStatus lifecycleStatus openedAt closedAt'
+        'electionDate electionStartAt electionEndAt votingStatus lifecycleStatus openedAt closedAt'
       ).lean();
       if (
         isCandidateRegistrationClosed(currentElection) ||
         (startAt && new Date() >= startAt)
       ) {
         return NextResponse.json(
-          { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+          { success: false, message: electionRegistrationClosedMessage(currentElection) },
           { status: 409 }
         );
       }

@@ -70,7 +70,7 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
             Current scheduled end: {formatEastAfricaDateTime(election.electionEndAt)}
           </p>
         </div>
-        {canRequest && !pendingRequest ? (
+        {canRequest ? (
           <button
             type="button"
             onClick={() => {
@@ -134,7 +134,7 @@ export default function ElectionEndTimeAdjustment({ election, onRequested }) {
         </div>
       ) : null}
 
-      {open && canRequest && !pendingRequest ? (
+      {open && canRequest ? (
         <form onSubmit={submitRequest} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">
             Additional time required

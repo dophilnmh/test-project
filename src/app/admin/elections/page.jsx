@@ -49,6 +49,7 @@ export default function ElectionAdminPage() {
   const [editingId, setEditingId] = useState('');
   const [busy, setBusy] = useState('');
   const [reviewEndAt, setReviewEndAt] = useState({});
+  const [directEndTime, setDirectEndTime] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -193,6 +194,22 @@ export default function ElectionAdminPage() {
       return;
     }
 
+    async function deleteDispute(dispute) {
+      if (!window.confirm('Delete this dispute and its evidence? This cannot be undone.')) return;
+      setBusy(`dispute:${dispute._id}`);
+      setError('');
+      setNotice('');
+      try {
+        const data = await readJson(await fetch(`/api/elections/${dispute.electionId}/disputes/${dispute._id}`, { method: 'DELETE' }));
+        setDisputes((current) => current.filter((item) => item._id !== dispute._id));
+        setNotice(data.message);
+      } catch (deleteError) {
+        setError(deleteError.message);
+      } finally {
+        setBusy('');
+      }
+    }
+
     const busyId = `dispute:${dispute._id}`;
     setBusy(busyId);
     setError('');
@@ -241,6 +258,35 @@ export default function ElectionAdminPage() {
         )
       ) {
         return;
+      }
+    }
+
+    async function extendElection(election) {
+      const values = directEndTime[election._id] || {};
+      const hours = Number(values.hours || 0);
+      const minutes = Number(values.minutes || 0);
+      const end = calculateExtendedEndTime(election.electionEndAt, hours * 60 + minutes, 'minutes');
+      if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isSafeInteger(minutes) || minutes < 0 || !end) {
+        setError('Enter valid whole hours and minutes with at least one minute in total.');
+        return;
+      }
+      if (!window.confirm(`Extend "${election.electionName}" until ${formatEastAfricaDateTime(end)}?`)) return;
+      setBusy(`extend:${election._id}`);
+      setError('');
+      setNotice('');
+      try {
+        const data = await readJson(await fetch(`/api/elections/${election._id}/end-time-adjustment`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'extend', hours, minutes, expectedEndAt: election.electionEndAt }),
+        }));
+        setNotice(data.message);
+        setDirectEndTime((current) => ({ ...current, [election._id]: {} }));
+        await loadData();
+      } catch (extendError) {
+        setError(extendError.message || 'Unable to extend election time.');
+      } finally {
+        setBusy('');
       }
     }
 
@@ -395,7 +441,7 @@ export default function ElectionAdminPage() {
             <h2 className="text-xl font-semibold">
               Election disputes ({openDisputes.length})
             </h2>
-            {openDisputes.length ? openDisputes.map((dispute) => {
+            {disputes.length ? disputes.map((dispute) => {
               const election = elections.find(
                 (item) => String(item._id) === String(dispute.electionId)
               );
@@ -428,6 +474,8 @@ export default function ElectionAdminPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={busy === busyId} onClick={() => deleteDispute(dispute)} className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60">Delete dispute</button>
+                      {['open', 'under_review'].includes(dispute.status) ? <>
                       <button
                         type="button"
                         disabled={busy === busyId || dispute.status === 'under_review'}
@@ -452,6 +500,7 @@ export default function ElectionAdminPage() {
                       >
                         Reject
                       </button>
+                      </> : null}
                     </div>
                   </div>
                   {dispute.resolution ? (
@@ -464,6 +513,21 @@ export default function ElectionAdminPage() {
                 No open election disputes.
               </p>
             )}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-xl font-semibold">Adjust running election time</h2>
+            {elections.filter((election) => election.status === 'activated' && election.votingStatus === 'open' && election.lifecycleStatus !== 'completed' && new Date(election.electionEndAt) > new Date()).map((election) => (
+              <div key={election._id} className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="flex-1"><h3 className="font-semibold">{election.electionName}</h3><p className="text-sm">Current end: {formatEastAfricaDateTime(election.electionEndAt)}</p></div>
+                {['hours', 'minutes'].map((unit) => (
+                  <label key={unit} className="text-sm capitalize">{unit}
+                    <input type="number" min="0" step="1" value={directEndTime[election._id]?.[unit] || ''} onChange={(event) => setDirectEndTime((current) => ({ ...current, [election._id]: { ...current[election._id], [unit]: event.target.value } }))} className="mt-1 block w-24 rounded-lg border border-input bg-background px-3 py-2" />
+                  </label>
+                ))}
+                <button type="button" disabled={busy === `extend:${election._id}`} onClick={() => extendElection(election)} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">Add time and save</button>
+              </div>
+            ))}
           </section>
 
           <section className="space-y-3">

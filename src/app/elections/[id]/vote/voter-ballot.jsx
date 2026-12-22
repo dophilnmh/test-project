@@ -293,27 +293,46 @@ export default function VoterBallot({ electionId }) {
     );
   };
 
-  const downloadReceipt = () => {
+  const downloadReceipt = async () => {
     if (!receiptNumber || !election) return;
     try {
+      const logo = new Image();
+      logo.src = '/logo.jpeg';
+      await logo.decode();
       const doc = new jsPDF();
-      doc.setFontSize(18);
-      doc.text('Thank You, Your Vote Has Been Recorded', 20, 28);
+      doc.setFillColor(16, 63, 145);
+      doc.rect(0, 0, 210, 54, 'F');
+      doc.addImage(logo, 'JPEG', 18, 9, 36, 36);
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(24);
+      doc.text('NimblyPolls', 62, 25);
       doc.setFontSize(12);
-      doc.text(election.name, 20, 48);
-      doc.text(`Secret Receipt Number: ${receiptNumber}`, 20, 68);
-      doc.text(
-        `Recorded: ${new Date(receiptIssuedAt).toLocaleString()}`,
-        20,
-        88
-      );
+      doc.text('VOTING RECEIPT', 62, 36);
+      doc.setTextColor(16, 63, 145);
+      doc.setFontSize(12);
+      doc.text('RECEIPT CODE', 20, 75);
+      doc.setFontSize(22);
+      doc.text(doc.splitTextToSize(receiptNumber, 170), 20, 87);
+      doc.setTextColor(30, 41, 59);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(12);
+      const issued = new Date(receiptIssuedAt);
+      doc.text(doc.splitTextToSize(`Election: ${election.name}`, 170), 20, 112);
+      doc.text(`Date: ${issued.toLocaleDateString()}`, 20, 136);
+      doc.text(`Time: ${issued.toLocaleTimeString()}`, 20, 148);
+      doc.text(`Voter number: ${voter?.membershipId || 'Not available'}`, 20, 160);
       doc.setFontSize(10);
       doc.text(
         'This receipt proves participation only and does not include candidate choices.',
         20,
-        110,
+        180,
         { maxWidth: 170 }
       );
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(16, 63, 145);
+      doc.setFontSize(18);
+      doc.text('Thank you for voting!', 105, 212, { align: 'center' });
       doc.save(`${electionId}-voter-receipt.pdf`);
     } catch (receiptError) {
       setError(receiptError.message || 'Unable to download your receipt.');
@@ -562,13 +581,22 @@ export default function VoterBallot({ electionId }) {
                     <p className="text-sm">You voted for every post.</p>
                   )}
                   {receiptNumber ? (
-                    <div className="rounded-lg border border-emerald-500/30 bg-background/70 p-4">
-                      <p className="font-semibold">
-                        Secret receipt: <code>{receiptNumber}</code>
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                    <div className="overflow-hidden rounded-xl border border-blue-300 bg-white text-slate-900">
+                      <div className="flex items-center gap-3 bg-blue-800 p-4 text-white">
+                        <img src="/logo.jpeg" alt="" className="h-12 w-12 rounded-lg object-cover" />
+                        <div><p className="text-xl font-bold">NimblyPolls</p><p className="text-sm">Voting receipt</p></div>
+                      </div>
+                      <div className="space-y-2 p-4">
+                      <p className="text-xs font-semibold uppercase text-blue-700">Receipt code</p>
+                      <p className="break-all text-2xl font-bold text-blue-900"><code>{receiptNumber}</code></p>
+                      <p><strong>Election:</strong> {election.name}</p>
+                      <p><strong>Date:</strong> {new Date(receiptIssuedAt).toLocaleDateString()}</p>
+                      <p><strong>Time:</strong> {new Date(receiptIssuedAt).toLocaleTimeString()}</p>
+                      <p><strong>Voter number:</strong> {voter?.membershipId || 'Not available'}</p>
+                      <p className="text-xs text-slate-600">
                         This confirms participation only and does not show candidate choices.
                       </p>
+                      <p className="font-semibold text-blue-800">Thank you for voting!</p>
                       <button
                         type="button"
                         onClick={downloadReceipt}
@@ -576,6 +604,7 @@ export default function VoterBallot({ electionId }) {
                       >
                         Download receipt PDF
                       </button>
+                      </div>
                     </div>
                   ) : null}
                   {boothSessionEnded ? (

@@ -3,7 +3,7 @@ import {
   isValidVoterPhone,
   normalizeVoterName,
 } from './electionVoterSession.js';
-import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from './electionSchedule.js';
+import { electionRegistrationClosedMessage, isCandidateRegistrationClosed } from './electionSchedule.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -24,7 +24,7 @@ export async function saveVoterRegisterBeforeStart(election) {
     if (error.name === 'DocumentNotFoundError') {
       const current = await election.constructor.findById(election._id);
       if (current && isCandidateRegistrationClosed(current)) {
-        const closed = new Error(ELECTION_IN_PROGRESS_MESSAGE);
+        const closed = new Error(electionRegistrationClosedMessage(current));
         closed.code = 'ELECTION_REGISTRATION_CLOSED';
         throw closed;
       }

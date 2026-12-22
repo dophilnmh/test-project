@@ -114,17 +114,6 @@ export async function POST(request, { params }) {
         { status: 400 }
       );
     }
-    if (
-      election.endTimeAdjustmentRequests.some(
-        (item) => item.status === 'pending'
-      )
-    ) {
-      return NextResponse.json(
-        { success: false, message: 'An end-time adjustment request is already awaiting Super Admin review.' },
-        { status: 409 }
-      );
-    }
-
     const dbSession = await mongoose.startSession();
     let savedElection;
     try {
@@ -135,9 +124,6 @@ export async function POST(request, { params }) {
             status: 'activated',
             votingStatus: 'open',
             electionEndAt: election.electionEndAt,
-            endTimeAdjustmentRequests: {
-              $not: { $elemMatch: { status: 'pending' } },
-            },
           },
           {
             $push: {
@@ -189,7 +175,7 @@ export async function POST(request, { params }) {
     }
     if (!savedElection) {
       return NextResponse.json(
-        { success: false, message: 'Election state changed or a request is already pending. Refresh and try again.' },
+        { success: false, message: 'Election state changed. Refresh and try again.' },
         { status: 409 }
       );
     }
@@ -229,6 +215,48 @@ export async function PATCH(request, { params }) {
     const requestId = String(body?.requestId || '').trim();
     const action = String(body?.action || '').trim();
     const reviewNote = String(body?.reviewNote || '').trim();
+    if (action === 'extend') {
+      const hours = body?.hours;
+      const minutes = body?.minutes;
+      if (!Number.isSafeInteger(hours) || hours < 0 ||
+          !Number.isSafeInteger(minutes) || minutes < 0 ||
+          !Number.isSafeInteger(hours * 60 + minutes) || hours * 60 + minutes < 1) {
+        return NextResponse.json({ success: false, message: 'Enter valid whole hours and minutes with at least one minute in total.' }, { status: 400 });
+      }
+      await connect();
+      const election = await Election.findById(id);
+      if (!election) return NextResponse.json({ success: false, message: 'Election not found.' }, { status: 404 });
+      await syncElectionSchedule(election);
+      const now = new Date();
+      const expectedEnd = new Date(body?.expectedEndAt || '');
+      const newEnd = calculateExtendedEndTime(election.electionEndAt, hours * 60 + minutes, 'minutes');
+      if (!newEnd || expectedEnd.getTime() !== new Date(election.electionEndAt).getTime() ||
+          getElectionEndTimeAdjustmentWindow(election, now) !== 'ongoing') {
+        return NextResponse.json({ success: false, message: 'The election is no longer running or its end time changed. Refresh and try again.' }, { status: 409 });
+      }
+      const dbSession = await mongoose.startSession();
+      let updated;
+      try {
+        await dbSession.withTransaction(async () => {
+          updated = await Election.findOneAndUpdate({
+            _id: election._id, status: 'activated', votingStatus: 'open',
+            lifecycleStatus: { $ne: 'completed' }, electionEndAt: { $eq: election.electionEndAt, $gt: now },
+          }, { $set: { electionEndAt: newEnd } }, { new: true, session: dbSession });
+          if (!updated) return;
+          await ElectionAuditLog.create([{
+            electionId: election._id, actorId: String(session.user.id || ''),
+            actorEmail: normalizeEmail(session.user.email), actorRole: String(session.user.role || ''),
+            action: 'election_end_time_adjusted',
+            details: 'Super Admin extended the election end time.',
+            metadata: { originalEndAt: election.electionEndAt.toISOString(), newEndAt: newEnd.toISOString(), hours, minutes },
+          }], { session: dbSession });
+        });
+      } finally {
+        await dbSession.endSession();
+      }
+      if (!updated) return NextResponse.json({ success: false, message: 'Election state changed. Refresh and try again.' }, { status: 409 });
+      return NextResponse.json({ success: true, message: 'Election end time updated.', electionEndAt: updated.electionEndAt });
+    }
     if (!mongoose.Types.ObjectId.isValid(requestId)) {
       return NextResponse.json(
         { success: false, message: 'Invalid adjustment request ID.' },

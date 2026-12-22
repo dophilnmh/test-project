@@ -35,22 +35,39 @@ export default function ElectionDisputePanel({ election }) {
 
   async function submitDispute(event) {
     event.preventDefault();
+    const form = event.currentTarget;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const formData = new FormData(event.currentTarget);
+      const formData = new FormData(form);
       const data = await readJson(
         await fetch(`/api/elections/${election._id}/disputes`, {
           method: 'POST',
           body: formData,
         })
       );
-      event.currentTarget.reset();
+      form.reset();
       setMessage(data.message || 'Dispute submitted for review.');
       await loadDisputes();
     } catch (submitError) {
       setError(submitError.message || 'Unable to submit the dispute.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteDispute(dispute) {
+    if (!window.confirm('Delete this dispute and its evidence? This cannot be undone.')) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const data = await readJson(await fetch(`/api/elections/${election._id}/disputes/${dispute._id}`, { method: 'DELETE' }));
+      setDisputes((current) => current.filter((item) => item._id !== dispute._id));
+      setMessage(data.message);
+    } catch (deleteError) {
+      setError(deleteError.message);
     } finally {
       setBusy(false);
     }
@@ -163,6 +180,7 @@ export default function ElectionDisputePanel({ election }) {
                 Super Admin decision: {dispute.resolution}
               </p>
             ) : null}
+            <button type="button" disabled={busy} onClick={() => deleteDispute(dispute)} className="mt-3 rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60">Delete dispute</button>
           </article>
         )) : (
           <p className="text-sm text-muted-foreground">No disputes filed.</p>

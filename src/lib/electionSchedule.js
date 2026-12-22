@@ -1,6 +1,12 @@
 export const ELECTION_IN_PROGRESS_MESSAGE =
   'Election ongoing, Cant register';
 
+export function electionRegistrationClosedMessage(election, now = new Date()) {
+  return isElectionEnded(election, now)
+    ? 'Election ended, cannot register.'
+    : ELECTION_IN_PROGRESS_MESSAGE;
+}
+
 export function isElectionEnded(election, now = new Date()) {
   const { endAt } = getElectionVotingWindow(election);
   return Boolean(

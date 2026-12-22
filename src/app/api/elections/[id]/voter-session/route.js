@@ -60,7 +60,7 @@ function ballotData(election, voter) {
 
   return {
     success: true,
-    voter: { name: voter.name },
+    voter: { name: voter.name, membershipId: voter.membershipId },
     election: {
       name: election.electionName,
       posts: election.posts.map((post) => ({

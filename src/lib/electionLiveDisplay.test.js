@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { buildLiveDisplay, liveDisplayScope } from './electionLiveDisplay.js';
+import { buildLiveDisplay, liveDisplayLeaders, liveDisplayScope, liveDisplayStatus } from './electionLiveDisplay.js';
+
+it('identifies winners and ties without declaring a winner when no votes were cast', () => {
+  const candidates = [
+    { name: 'A', branch: 'North', votes: 4 },
+    { name: 'B', branch: 'South', votes: 6 },
+    { name: 'C', branch: 'East', votes: 6 },
+  ];
+  assert.deepEqual(liveDisplayLeaders(candidates), [candidates[1], candidates[2]]);
+  assert.deepEqual(liveDisplayLeaders(candidates.slice(0, 2)), [candidates[1]]);
+  assert.deepEqual(liveDisplayLeaders([{ name: 'A', votes: 0 }]), []);
+});
+
+it('distinguishes upcoming, live, manually stopped and scheduled ended elections', () => {
+  const election = {
+    electionStartAt: '2027-01-10T09:00:00Z',
+    electionEndAt: '2027-01-10T10:00:00Z',
+    votingStatus: 'closed',
+  };
+  assert.equal(liveDisplayStatus(election, new Date('2027-01-10T08:00:00Z')), 'upcoming');
+  assert.equal(liveDisplayStatus({ ...election, votingStatus: 'open' }, new Date('2027-01-10T09:30:00Z')), 'live');
+  assert.equal(liveDisplayStatus({ ...election, lifecycleStatus: 'completed', closedAt: '2027-01-10T09:30:00Z' }, new Date('2027-01-10T11:00:00Z')), 'stopped');
+  assert.equal(liveDisplayStatus({ ...election, lifecycleStatus: 'completed', closedAt: '2027-01-10T10:00:00Z' }, new Date('2027-01-10T10:00:00Z')), 'ended');
+});
 
 it('limits link creation to the assigned roles and branch', () => {
   const election = { _id: 'e1', electionSuperAdminId: 'owner' };

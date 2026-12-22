@@ -81,6 +81,22 @@ export default function ElectionDisputeWorkflow({ election, role }) {
     }
   }
 
+  async function deleteDispute(dispute) {
+    if (!window.confirm('Delete this dispute and its evidence? This cannot be undone.')) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const data = await readJson(await fetch(`/api/elections/${election._id}/disputes/${dispute._id}`, { method: 'DELETE' }));
+      setDisputes((current) => current.filter((item) => item._id !== dispute._id));
+      setMessage(data.message);
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
       <h2 className="text-lg font-bold">Disputes · {election.electionName}</h2>
@@ -122,6 +138,7 @@ export default function ElectionDisputeWorkflow({ election, role }) {
             <a key={item.evidenceId} href={`/api/elections/${election._id}/disputes/${dispute._id}/evidence/${item.evidenceId}`} className="mr-3 text-sm text-primary underline">{item.fileName}</a>
           ))}
           <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => deleteDispute(dispute)} className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-60">Delete dispute</button>
             <button type="button" disabled={busy || dispute.status === 'under_review'} onClick={() => update(dispute, 'set_status', 'under_review')} className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-60">Solving</button>
             <button type="button" disabled={busy || dispute.status === 'resolved'} onClick={() => update(dispute, 'set_status', 'resolved')} className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-60">Solved</button>
             {dispute.workflowStage === workflowRole && nextLabels[workflowRole] ? (

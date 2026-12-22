@@ -1,4 +1,19 @@
 import { hasSubmittedBallot, isElectionSuperAdmin, isPlatformOwner } from './elections.js';
+import { getElectionVotingWindow } from './electionSchedule.js';
+
+export function liveDisplayStatus(election, now = new Date()) {
+  const { startAt, endAt } = getElectionVotingWindow(election);
+  const closedAt = election.closedAt ? new Date(election.closedAt) : null;
+  if (closedAt && !Number.isNaN(closedAt.getTime()) && (!endAt || closedAt < endAt)) return 'stopped';
+  if (election.lifecycleStatus === 'completed' || (endAt && now >= endAt)) return 'ended';
+  if (election.votingStatus === 'open') return 'live';
+  return startAt && now < startAt ? 'upcoming' : 'stopped';
+}
+
+export function liveDisplayLeaders(candidates) {
+  const highest = Math.max(0, ...candidates.map((candidate) => candidate.votes));
+  return highest ? candidates.filter((candidate) => candidate.votes === highest) : [];
+}
 
 export function liveDisplayScope(user, election) {
   if (isPlatformOwner(user)) return { branch: null };
@@ -36,6 +51,7 @@ export function buildLiveDisplay(election, groupedVotes, branch) {
   });
   return {
     electionName: election.electionName,
+    status: liveDisplayStatus(election),
     branch,
     electionEndAt: election.electionEndAt,
     registered: voters.length,

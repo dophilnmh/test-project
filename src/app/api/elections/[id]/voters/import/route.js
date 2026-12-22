@@ -13,7 +13,7 @@ import { provisionBranchAccounts, provisionVoterCode } from '@/lib/electionAccou
 import { parseVoterCsv, parseVoterWorkbook } from '@/lib/electionWorkbook';
 import { isValidVoterPhone } from '@/lib/electionVoterSession';
 import { markVoterRegisterPendingReview, saveVoterRegisterBeforeStart } from '@/lib/electionVoterRegister';
-import { ELECTION_IN_PROGRESS_MESSAGE, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
+import { electionRegistrationClosedMessage, isCandidateRegistrationClosed } from '@/lib/electionSchedule';
 
 const MAX_WORKBOOK_SIZE = 10 * 1024 * 1024;
 
@@ -85,7 +85,7 @@ export async function POST(req, { params }) {
     }
     if (isCandidateRegistrationClosed(election)) {
       return NextResponse.json(
-        { success: false, message: ELECTION_IN_PROGRESS_MESSAGE },
+        { success: false, message: electionRegistrationClosedMessage(election) },
         { status: 409 }
       );
     }
