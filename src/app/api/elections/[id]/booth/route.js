@@ -12,6 +12,8 @@ import {
 } from '@/lib/electionBoothRateLimit';
 import {
   BOOTH_ACCESS_CODE_MAX_AGE_MS,
+  BOOTH_SESSION_MAX_AGE_SECONDS,
+  boothIdentityMatches,
   createVoterSession,
   normalizeVoterName,
 } from '@/lib/electionVoterSession';
@@ -305,7 +307,11 @@ export async function PUT(req, { params }) {
     }
     const body = await req.json();
     const accessCode = String(body?.accessCode || '').trim();
-    if (!/^\d{10}$/.test(accessCode)) {
+    const membershipId = String(body?.membershipId || '').trim();
+    const fullName = String(body?.fullName || '').trim();
+    const className = String(body?.className || '').trim();
+    if (!/^\d{10}$/.test(accessCode) || !membershipId || membershipId.length > 100 ||
+        !fullName || fullName.length > 120 || !className || className.length > 100) {
       return NextResponse.json(
         { success: false, message: ACCESS_CODE_ERROR },
         { status: 401 }
@@ -343,7 +349,8 @@ export async function PUT(req, { params }) {
 
     const fingerprint = fingerprintElectionSecret(accessCode);
     const voter = election.voters.find(
-      (item) => item.boothAccessCodeFingerprint === fingerprint
+      (item) => item.boothAccessCodeFingerprint === fingerprint &&
+        boothIdentityMatches(item, { membershipId, fullName, className })
     );
     if (!voter) {
       const locked = await recordFailedBoothAttempt(id, clientFingerprint);

@@ -92,7 +92,12 @@ export default function ElectionCard({
   const [boothFullName, setBoothFullName] = useState('');
   const [boothClassName, setBoothClassName] = useState('');
   const [boothAccess, setBoothAccess] = useState(null);
+  const [siteOrigin, setSiteOrigin] = useState('');
   const [cardTab, setCardTab] = useState('overview');
+
+  useEffect(() => {
+    setSiteOrigin(window.location.origin);
+  }, []);
 
   const branchUser = isBranchUser(currentUser);
   const branchAdmin = currentUser.role === 'branch_admin';
@@ -1581,8 +1586,15 @@ export default function ElectionCard({
                 <h5 className="font-semibold">Authorize a physical booth voter</h5>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Verify the voter in person, then give them the one-time code to enter
-                  on the private booth device. Codes expire in five minutes.
+                  on a private device using the link below. Codes expire after one hour.
+                  You can issue another voter a code immediately.
                 </p>
+                <label className="mt-2 block text-sm">
+                  Voting link (open in a private browser, signed out of official accounts)
+                  <input readOnly value={siteOrigin ? `${siteOrigin}/elections/${election._id}/booth` : ''}
+                    onFocus={(event) => event.target.select()}
+                    className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2" />
+                </label>
               </div>
               <label className="block text-sm">
                 Admission / Member No.

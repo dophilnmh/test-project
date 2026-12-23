@@ -16,6 +16,7 @@ import User from '@/app/models/User';
 import { sendMailSafe } from '@/lib/mailer';
 import { sendSmsSafe } from '@/lib/sms';
 import { confirmElectionPayment } from '@/lib/electionPayment';
+import { mpesaQueryOutcome, queryMpesaCheckout } from '@/lib/mpesaCheckoutQuery';
 import {
   buildTicketPdfBuffer,
   buildTicketQrPayload,
@@ -230,6 +231,7 @@ export async function POST(req) {
       const paymentType = resolvedPayment.paymentType;
       const paid = resultCode === 0;
       let verifiedPaid = paid;
+      let electionOutcome = null;
 
       console.log('📊 Payment resolution:', {
         paymentType,
@@ -242,36 +244,35 @@ export async function POST(req) {
         const payment =
           resolvedPayment.electionPayment ||
           (await ElectionPayment.findOne({ checkoutRequestId }));
-        const paidAmount = Number(findItemValue('Amount'));
         if (payment) {
           if (payment.status === 'paid') {
             verifiedPaid = true;
-          } else if (paid && paidAmount === Number(payment.amount)) {
-            await confirmElectionPayment(payment, {
-              actorRole: 'mpesa',
-              metadata: {
-                provider: 'mpesa',
-                checkoutRequestId,
-                merchantRequestId: String(callback?.MerchantRequestID || ''),
-                receipt: String(findItemValue('MpesaReceiptNumber') || ''),
-                amount: paidAmount,
-                phoneNumber: String(findItemValue('PhoneNumber') || ''),
-              },
-            });
+            electionOutcome = 'paid';
           } else {
-            verifiedPaid = false;
-            payment.status = 'failed';
-            payment.resultDesc =
-              paid && paidAmount !== Number(payment.amount)
-                ? 'M-Pesa callback amount did not match the election charge.'
-                : resultDesc;
-            payment.providerReceipt = String(
-              findItemValue('MpesaReceiptNumber') || ''
-            );
-            await payment.save();
+            try {
+              const verification = await queryMpesaCheckout(checkoutRequestId);
+              electionOutcome = mpesaQueryOutcome(verification);
+              verifiedPaid = electionOutcome === 'paid';
+              if (verifiedPaid) {
+                await confirmElectionPayment(payment, {
+                  actorRole: 'mpesa',
+                  metadata: { provider: 'mpesa', checkoutRequestId, confirmedByStatusQuery: true },
+                });
+              } else if (electionOutcome === 'failed') {
+                await ElectionPayment.updateOne(
+                  { _id: payment._id, status: 'pending' },
+                  { $set: { status: 'failed', resultDesc: verification.ResultDesc || 'M-Pesa payment was not completed.' } }
+                );
+              }
+            } catch (verificationError) {
+              console.error('Unable to verify election M-Pesa callback:', verificationError);
+              electionOutcome = 'pending';
+              verifiedPaid = false;
+            }
           }
         } else {
           verifiedPaid = false;
+          electionOutcome = 'pending';
         }
       } else if (paymentType === 'vote') {
         const transaction =
@@ -696,11 +697,11 @@ export async function POST(req) {
       }
 
       setCheckoutStatus(checkoutRequestId, {
-        status: verifiedPaid ? 'paid' : 'failed',
+        status: electionOutcome || (verifiedPaid ? 'paid' : 'failed'),
         resultCode,
         resultDesc:
-          paymentType === 'election_hosting' && paid && !verifiedPaid
-            ? 'M-Pesa callback did not match the stored election charge.'
+          paymentType === 'election_hosting' && electionOutcome === 'pending'
+            ? 'Waiting for M-Pesa confirmation.'
             : resultDesc,
         mpesaReceiptNumber: findItemValue('MpesaReceiptNumber'),
         transactionDate: findItemValue('TransactionDate'),

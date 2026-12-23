@@ -19,6 +19,7 @@ import User from '@/app/models/User';
 import { createTicketCode, createEntryCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
 import { isElectionSuperAdmin } from '@/lib/elections';
+import { mpesaTimestamp } from '@/lib/mpesaCheckoutQuery';
 
 function normalizePhone(phone) {
   const trimmed = String(phone || '').replace(/\s+/g, '');
@@ -59,14 +60,7 @@ function resolveVotingCommissionPercent(superadmin) {
 }
 
 function getTimestamp() {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mi = String(now.getMinutes()).padStart(2, '0');
-  const ss = String(now.getSeconds()).padStart(2, '0');
-  return `${yyyy}${mm}${dd}${hh}${mi}${ss}`;
+  return mpesaTimestamp();
 }
 
 function sanitizeMpesaField(value, fallback, maxLen = 40) {

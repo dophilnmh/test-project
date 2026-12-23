@@ -27,6 +27,15 @@ Election schedules are entered and displayed in East Africa Time (EAT, UTC+3)
 regardless of the user's or server's timezone. Existing stored times remain
 unchanged.
 
+For physical voting, a branch administrator verifies each voter and shares the
+displayed booth link and one-time code. The voter enters the checked admission
+number, name, class, and code on a private device. Codes expire after one hour;
+issuing another voter's code does not invalidate existing voters' codes.
+Election time requests appear on the Super Admin dashboard and can be reviewed
+under Election Hosting. M-Pesa hosting payments are marked paid only after
+provider verification; the payment page resumes checking pending attempts
+after a refresh.
+
 - Cloudinary image and media uploads
 
 ## Tech Stack

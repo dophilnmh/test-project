@@ -63,7 +63,14 @@ export default function ElectionPaymentPage({ params }) {
   }, [electionId]);
 
   useEffect(() => {
-    loadPayment().catch((loadError) => setError(loadError.message));
+    loadPayment().then((data) => {
+      if (data?.election?.paymentStatus !== 'paid') {
+        const pending = data?.payments?.find((payment) =>
+          payment.method === 'mpesa' && payment.status === 'pending' && payment.checkoutRequestId
+        );
+        if (pending) setCheckoutId(pending.checkoutRequestId);
+      }
+    }).catch((loadError) => setError(loadError.message));
   }, [loadPayment]);
 
   useEffect(() => {
@@ -113,6 +120,7 @@ export default function ElectionPaymentPage({ params }) {
   useEffect(() => {
     if (!checkoutId) return undefined;
     let active = true;
+    let timer;
     const poll = async () => {
       try {
         const status = await readJson(
@@ -121,11 +129,14 @@ export default function ElectionPaymentPage({ params }) {
           })
         );
         if (!active) return;
+        if (status.verificationWarning) setError(status.verificationWarning);
+        else setError('');
         if (status.data?.status === 'paid') {
           const updated = await loadPayment();
           if (updated?.election?.paymentStatus === 'paid') {
             setNotice('M-Pesa payment confirmed by the payment provider.');
             setCheckoutId('');
+            return;
           } else {
             setNotice(
               'M-Pesa confirmed the payment. Finalizing the election payment record…'
@@ -133,18 +144,23 @@ export default function ElectionPaymentPage({ params }) {
           }
         } else if (status.data?.status === 'failed') {
           setError(status.data.resultDesc || 'M-Pesa payment was not completed.');
-          setCheckoutId('');
-          await loadPayment();
+          const updated = await loadPayment();
+          const nextPending = updated?.payments?.find((payment) =>
+            payment.method === 'mpesa' && payment.status === 'pending' &&
+            payment.checkoutRequestId && payment.checkoutRequestId !== checkoutId
+          );
+          setCheckoutId(nextPending?.checkoutRequestId || '');
+          return;
         }
       } catch (pollError) {
         if (active) setError(pollError.message || 'Unable to check M-Pesa status.');
       }
+      if (active) timer = window.setTimeout(poll, 5000);
     };
-    const timer = window.setInterval(poll, 5000);
     poll();
     return () => {
       active = false;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [checkoutId, loadPayment]);
 
@@ -238,7 +254,7 @@ export default function ElectionPaymentPage({ params }) {
                   {busy === 'paystack' ? 'Connecting…' : 'Pay by card (Paystack)'}
                 </button>
                 <form onSubmit={payWithMpesa}>
-                  <button disabled={busy !== '' || !phone} className="w-full rounded-lg border border-border px-4 py-3 text-sm font-semibold disabled:opacity-60">
+                  <button disabled={busy !== '' || !phone || Boolean(checkoutId)} className="w-full rounded-lg border border-border px-4 py-3 text-sm font-semibold disabled:opacity-60">
                     {busy === 'mpesa' ? 'Sending prompt…' : 'Pay by M-Pesa STK Push'}
                   </button>
                 </form>

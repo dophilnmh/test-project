@@ -19,7 +19,7 @@ async function responseData(response) {
   return data;
 }
 
-export default function VoterBallot({ electionId }) {
+export default function VoterBallot({ electionId, boothOnly = false }) {
   const [membershipId, setMembershipId] = useState('');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
@@ -27,7 +27,8 @@ export default function VoterBallot({ electionId }) {
   const [votingCode, setVotingCode] = useState('');
   const [physicalBoothEnabled, setPhysicalBoothEnabled] = useState(false);
   const [physicalBoothAvailable, setPhysicalBoothAvailable] = useState(false);
-  const [usingBoothCode, setUsingBoothCode] = useState(false);
+  const [usingBoothCode, setUsingBoothCode] = useState(boothOnly);
+  const [className, setClassName] = useState('');
   const [boothAccessCode, setBoothAccessCode] = useState('');
   const [boothSessionEnded, setBoothSessionEnded] = useState(false);
   const [voter, setVoter] = useState(null);
@@ -126,7 +127,7 @@ export default function VoterBallot({ electionId }) {
         ? await fetch(`/api/elections/${electionId}/booth`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ accessCode: boothAccessCode }),
+            body: JSON.stringify({ accessCode: boothAccessCode, membershipId, fullName, className }),
           })
         : await fetch(`/api/elections/${electionId}/voter-session`, {
             method: 'POST',
@@ -144,10 +145,11 @@ export default function VoterBallot({ electionId }) {
       setEmail('');
       setFullName('');
       setMembershipId('');
+      setClassName('');
       setPhone('');
       setVotingCode('');
       setBoothAccessCode('');
-      setUsingBoothCode(false);
+      setUsingBoothCode(boothOnly);
     } catch (verifyError) {
       setError(verifyError.message || 'Unable to verify voter.');
     } finally {
@@ -376,7 +378,7 @@ export default function VoterBallot({ electionId }) {
               onSubmit={verifyVoter}
               className="space-y-4 rounded-2xl border border-border bg-card p-6"
             >
-              {physicalBoothEnabled ? (
+              {physicalBoothEnabled && !boothOnly ? (
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -405,7 +407,7 @@ export default function VoterBallot({ electionId }) {
                   </button>
                 </div>
               ) : null}
-              {physicalBoothEnabled && !physicalBoothAvailable ? (
+              {(physicalBoothEnabled || boothOnly) && !physicalBoothAvailable ? (
                 <p className="text-sm text-muted-foreground">
                   Physical booth voting is available only while the election is open.
                 </p>
@@ -413,9 +415,27 @@ export default function VoterBallot({ electionId }) {
               {usingBoothCode ? (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    Enter the one-time code issued by the election official. Use this
-                    screen privately; officials cannot view your ballot selections.
+                    Enter the details checked by the election official and your one-time
+                    code. Use this screen privately.
                   </p>
+                  <label className="block text-sm font-medium">
+                    Admission / Member No.
+                    <input required maxLength={100} value={membershipId}
+                      onChange={(event) => setMembershipId(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Full name
+                    <input required maxLength={120} autoComplete="name" value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Class
+                    <input required maxLength={100} value={className}
+                      onChange={(event) => setClassName(event.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2.5" />
+                  </label>
                   <label className="block text-sm font-medium">
                     One-time booth code
                     <input
@@ -501,7 +521,7 @@ export default function VoterBallot({ electionId }) {
               )}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (usingBoothCode && !physicalBoothAvailable)}
                 className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60"
               >
                 {loading ? 'Verifying…' : 'Enter election'}

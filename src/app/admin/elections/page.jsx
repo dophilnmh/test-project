@@ -55,18 +55,22 @@ export default function ElectionAdminPage() {
 
   const loadData = useCallback(async () => {
     setError('');
-    try {
-      const [packageData, electionData] = await Promise.all([
-        readJson(await fetch('/api/election-packages', { cache: 'no-store' })),
-        readJson(await fetch('/api/elections/requests', { cache: 'no-store' })),
-      ]);
-      setPackages(packageData.packages || []);
-      setElections(electionData.elections || []);
-      setPayments(electionData.payments || []);
-      setDisputes(electionData.disputes || []);
-    } catch (loadError) {
-      setError(loadError.message || 'Unable to load election administration.');
+    const [packageResult, electionResult] = await Promise.allSettled([
+      fetch('/api/election-packages', { cache: 'no-store' }).then(readJson),
+      fetch('/api/elections/requests', { cache: 'no-store' }).then(readJson),
+    ]);
+    if (packageResult.status === 'fulfilled') {
+      setPackages(packageResult.value.packages || []);
     }
+    if (electionResult.status === 'fulfilled') {
+      setElections(electionResult.value.elections || []);
+      setPayments(electionResult.value.payments || []);
+      setDisputes(electionResult.value.disputes || []);
+    }
+    const failures = [packageResult, electionResult]
+      .filter((result) => result.status === 'rejected')
+      .map((result) => result.reason?.message || 'Unable to load election administration.');
+    if (failures.length) setError(failures.join(' '));
   }, []);
 
   useEffect(() => {
@@ -261,35 +265,6 @@ export default function ElectionAdminPage() {
       }
     }
 
-    async function extendElection(election) {
-      const values = directEndTime[election._id] || {};
-      const hours = Number(values.hours || 0);
-      const minutes = Number(values.minutes || 0);
-      const end = calculateExtendedEndTime(election.electionEndAt, hours * 60 + minutes, 'minutes');
-      if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isSafeInteger(minutes) || minutes < 0 || !end) {
-        setError('Enter valid whole hours and minutes with at least one minute in total.');
-        return;
-      }
-      if (!window.confirm(`Extend "${election.electionName}" until ${formatEastAfricaDateTime(end)}?`)) return;
-      setBusy(`extend:${election._id}`);
-      setError('');
-      setNotice('');
-      try {
-        const data = await readJson(await fetch(`/api/elections/${election._id}/end-time-adjustment`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'extend', hours, minutes, expectedEndAt: election.electionEndAt }),
-        }));
-        setNotice(data.message);
-        setDirectEndTime((current) => ({ ...current, [election._id]: {} }));
-        await loadData();
-      } catch (extendError) {
-        setError(extendError.message || 'Unable to extend election time.');
-      } finally {
-        setBusy('');
-      }
-    }
-
     const requestBusyId = `${election._id}:${adjustment._id}`;
     setBusy(requestBusyId);
     setError('');
@@ -313,6 +288,35 @@ export default function ElectionAdminPage() {
       await loadData();
     } catch (reviewError) {
       setError(reviewError.message || 'Unable to review this adjustment request.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function extendElection(election) {
+    const values = directEndTime[election._id] || {};
+    const hours = Number(values.hours || 0);
+    const minutes = Number(values.minutes || 0);
+    const end = calculateExtendedEndTime(election.electionEndAt, hours * 60 + minutes, 'minutes');
+    if (!Number.isSafeInteger(hours) || hours < 0 || !Number.isSafeInteger(minutes) || minutes < 0 || !end) {
+      setError('Enter valid whole hours and minutes with at least one minute in total.');
+      return;
+    }
+    if (!window.confirm(`Extend "${election.electionName}" until ${formatEastAfricaDateTime(end)}?`)) return;
+    setBusy(`extend:${election._id}`);
+    setError('');
+    setNotice('');
+    try {
+      const data = await readJson(await fetch(`/api/elections/${election._id}/end-time-adjustment`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'extend', hours, minutes, expectedEndAt: election.electionEndAt }),
+      }));
+      setNotice(data.message);
+      setDirectEndTime((current) => ({ ...current, [election._id]: {} }));
+      await loadData();
+    } catch (extendError) {
+      setError(extendError.message || 'Unable to extend election time.');
     } finally {
       setBusy('');
     }
@@ -530,7 +534,7 @@ export default function ElectionAdminPage() {
             ))}
           </section>
 
-          <section className="space-y-3">
+          <section id="election-time-requests" className="space-y-3">
             <h2 className="text-xl font-semibold">
               Election time extension requests ({pendingEndTimeAdjustments.length} pending)
             </h2>

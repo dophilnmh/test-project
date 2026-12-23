@@ -5,7 +5,7 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionPayment from '@/app/models/ElectionPayment';
 import { isElectionSuperAdmin } from '@/lib/elections';
-import { finalizeElectionPaystackPayment } from '@/lib/electionPayment';
+import { confirmElectionPayment, finalizeElectionPaystackPayment } from '@/lib/electionPayment';
 
 export async function GET(request, { params }) {
   try {
@@ -49,6 +49,18 @@ export async function GET(request, { params }) {
         { success: false, message: 'Payment details are available after election approval.' },
         { status: 409 }
       );
+    }
+    if (election.paymentStatus !== 'paid') {
+      const confirmed = await ElectionPayment.findOne({ electionId: election._id, status: 'paid' });
+      if (confirmed) {
+        await confirmElectionPayment(confirmed, {
+          actorRole: confirmed.method,
+          metadata: { provider: confirmed.method, reconciled: true },
+        });
+        election = await Election.findById(id)
+          .select('electionName cooperativeName electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus')
+          .lean();
+      }
     }
     if (
       new URL(request.url).searchParams.get('verifyPaystack') === 'true'

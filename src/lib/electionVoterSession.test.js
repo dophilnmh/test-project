@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   createVoterSession,
+  boothIdentityMatches,
+  BOOTH_ACCESS_CODE_MAX_AGE_MS,
   hashVoterSessionToken,
   voterIdentityMatches,
 } from './electionVoterSession.js';
@@ -42,6 +44,20 @@ describe('voterIdentityMatches', () => {
       ),
       false
     );
+  });
+});
+
+describe('physical booth verification', () => {
+  const voter = { membershipId: 'A123', name: 'Ada Lovelace', className: 'Form 1' };
+  it('requires matching admission number, name and class', () => {
+    const identity = { membershipId: 'a123', fullName: ' ADA  LOVELACE ', className: 'form 1' };
+    assert.equal(boothIdentityMatches(voter, identity), true);
+    for (const change of [{ membershipId: 'wrong' }, { fullName: 'wrong' }, { className: 'wrong' }, { className: '' }]) {
+      assert.equal(boothIdentityMatches(voter, { ...identity, ...change }), false);
+    }
+  });
+  it('allows one hour to use an issued code', () => {
+    assert.equal(BOOTH_ACCESS_CODE_MAX_AGE_MS, 60 * 60 * 1000);
   });
 });
 

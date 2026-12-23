@@ -1,35 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { useLogoColor } from '@/components/ui/CandidateColorFrame';
 import { liveDisplayLeaders } from '@/lib/electionLiveDisplay';
-
-function CandidateRow({ candidate, maxVotes }) {
-  const { color, failed } = useLogoColor(candidate.logoUrl);
-  const highlight = color || '#64748b';
-  return (
-    <motion.div layout transition={{ type: 'spring', stiffness: 180, damping: 22 }} className="relative overflow-hidden rounded-xl border-2 bg-slate-950/85" style={{ borderColor: highlight, boxShadow: `0 0 18px ${highlight}88` }}>
-      <div className="absolute inset-y-0 left-0 opacity-30 transition-all duration-1000" style={{ backgroundColor: highlight, width: `${maxVotes ? candidate.votes * 100 / maxVotes : 0}%` }} />
-      <div className="relative flex items-center gap-4 p-3">
-        {candidate.photoUrl ? <img src={candidate.photoUrl} alt="" className="h-16 w-16 shrink-0 rounded-full object-cover" /> : <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-slate-700 text-3xl">{candidate.name.slice(0, 1)}</div>}
-        <div className="min-w-0 flex-1">
-          <p className="break-words text-2xl font-bold">{candidate.name}</p>
-          <p className="text-lg text-slate-200">{candidate.branch || 'Branch not listed'}</p>
-          {failed ? <p className="text-xs text-slate-300">Logo colour unavailable</p> : null}
-        </div>
-        {candidate.logoUrl ? <img src={candidate.logoUrl} alt="" className="h-16 w-16 shrink-0 rounded-lg bg-white object-contain p-1" /> : null}
-        <strong className="min-w-16 text-right text-4xl tabular-nums">{candidate.votes.toLocaleString()}</strong>
-      </div>
-    </motion.div>
-  );
-}
 
 function LiveBoardCandidate({ candidate }) {
   const { color } = useLogoColor(candidate.logoUrl);
   return (
-    <div className="live-board-candidate flex items-center justify-between gap-2 rounded-md border px-2 py-1" style={{ '--candidate-color': color || '#64748b', borderColor: color || '#64748b' }}>
-      <span className="truncate">{candidate.name}</span>
+    <div className="flex items-center justify-between gap-3 rounded-lg border-l-4 bg-slate-800 px-3 py-2" style={{ borderColor: color || '#64748b' }}>
+      <span className="min-w-0 break-words">{candidate.name}</span>
       <strong className="tabular-nums">{candidate.votes.toLocaleString()}</strong>
     </div>
   );
@@ -53,7 +32,6 @@ export default function LiveDisplay({ electionId }) {
   const [fullscreenError, setFullscreenError] = useState('');
   const [showFinal, setShowFinal] = useState(false);
   const [boardScale, setBoardScale] = useState(1);
-  const listRef = useRef(null);
   const boardRef = useRef(null);
   const boardContentRef = useRef(null);
 
@@ -83,17 +61,6 @@ export default function LiveDisplay({ electionId }) {
     const clock = window.setInterval(() => setNow(Date.now()), 1000);
     return () => { window.clearInterval(refresh); window.clearInterval(clock); };
   }, [load]);
-
-  useEffect(() => {
-    if (display?.status !== 'live' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const timer = window.setInterval(() => {
-      const list = listRef.current;
-      if (!list || list.scrollHeight <= list.clientHeight) return;
-      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 1) list.scrollTop = 0;
-      else list.scrollTop += 1;
-    }, 60);
-    return () => window.clearInterval(timer);
-  }, [display?.status]);
 
   useEffect(() => {
     const board = boardRef.current;
@@ -130,7 +97,7 @@ export default function LiveDisplay({ electionId }) {
       <header className="shrink-0">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="animate-pulse text-lg font-bold uppercase tracking-[0.3em] text-cyan-300">Live election display</p>
+            <p className="text-lg font-bold uppercase tracking-[0.3em] text-cyan-300">Live election display</p>
             <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{display?.electionName || 'Election progress'}</h1>
             {display?.branch ? <p className="mt-1 text-xl text-cyan-100">Branch: {display.branch}</p> : null}
           </div>
@@ -173,36 +140,16 @@ export default function LiveDisplay({ electionId }) {
           </div>
       ) : display?.status === 'upcoming' ? (
         <div className="flex flex-1 items-center justify-center text-center text-5xl font-black">ELECTION NOT STARTED</div>
-      ) : display ? <>
+      ) : display ? (
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-cyan-400/40 bg-slate-900/70 p-3">
         <h2 className="mb-2 text-xl font-bold text-cyan-200">Live scoreboard</h2>
         <div ref={boardRef} className="min-h-0 flex-1 overflow-hidden">
         <div ref={boardContentRef} className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2 text-sm" style={{ transform: `scale(${boardScale})`, transformOrigin: 'top left' }}>
-          {display.posts.map((post) => <div key={post.id}><h3 className="font-bold">{post.name}</h3><div className="space-y-1">{post.candidates.map((candidate) => <LiveBoardCandidate key={candidate.id} candidate={candidate} />)}</div></div>)}
+          {display.posts.map((post) => <div key={post.id}><h3 className="mb-2 font-bold text-cyan-100">{post.name}</h3><div className="space-y-1">{post.candidates.map((candidate) => <LiveBoardCandidate key={candidate.id} candidate={candidate} />)}</div></div>)}
         </div>
         </div>
       </section>
-      <div ref={listRef} className="mt-3 min-h-0 h-1/3 overflow-y-auto">
-        <div className="grid gap-6 pb-6 xl:grid-cols-2">
-          {(display?.posts || []).map((post) => (
-            <section key={post.id} className="rounded-2xl border border-white/15 bg-slate-900/55 p-4">
-              <h2 className="mb-4 text-3xl font-black text-cyan-200">{post.name}</h2>
-              <div className="space-y-3">
-                {post.candidates.map((candidate) => (
-                  <CandidateRow key={candidate.id} candidate={candidate} maxVotes={post.candidates[0]?.votes || 0} />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      </div>
-      </> : null}
-        <style jsx>{`
-          @media (prefers-reduced-motion: no-preference) {
-            :global(.live-board-candidate) { animation: board-pulse 1.5s ease-in-out infinite alternate; }
-            @keyframes board-pulse { from { box-shadow: 0 0 2px var(--candidate-color); } to { box-shadow: 0 0 15px var(--candidate-color); background: color-mix(in srgb, var(--candidate-color) 35%, transparent); } }
-          }
-        `}</style>
+      ) : null}
     </main>
   );
 }

@@ -7,25 +7,15 @@ import VotingTransaction from '@/app/models/VotingTransaction';
 import CompetitionVoteTransaction from '@/app/models/CompetitionVoteTransaction';
 import ElectionPayment from '@/app/models/ElectionPayment';
 import { confirmElectionPayment } from '@/lib/electionPayment';
+import { mpesaQueryOutcome, queryMpesaCheckout } from '@/lib/mpesaCheckoutQuery';
 import { POST as processMpesaCallback } from '../../callback/route';
 
 const queryTimes = new Map();
 
-function getMpesaTimestamp() {
-  const now = new Date();
-  return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
-}
-
-async function queryMpesaCheckout(checkoutRequestId) {
-  const consumerKey = String(process.env.MPESA_CONSUMER_KEY || '').trim();
-  const consumerSecret = String(process.env.MPESA_CONSUMER_SECRET || '').trim();
-  const shortcode = String(process.env.MPESA_SHORTCODE || '').trim();
-  const passkey = String(process.env.MPESA_PASSKEY || '').trim();
-  if (!consumerKey || !consumerSecret || !shortcode || !passkey) return null;
-
+function shouldQueryCheckout(checkoutRequestId) {
   const now = Date.now();
   const previousQuery = queryTimes.get(checkoutRequestId) || 0;
-  if (now - previousQuery < 15000) return null;
+  if (now - previousQuery < 15000) return false;
   queryTimes.set(checkoutRequestId, now);
   if (queryTimes.size > 1000) {
     for (const [id, queriedAt] of queryTimes) {
@@ -33,50 +23,7 @@ async function queryMpesaCheckout(checkoutRequestId) {
     }
   }
 
-  const configuredBaseUrl = String(process.env.MPESA_BASE_URL || '').trim();
-  const isLive =
-    String(process.env.MPESA_ENV || '')
-      .trim()
-      .toLowerCase() === 'live';
-  const baseUrl = (
-    configuredBaseUrl ||
-    (isLive ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke')
-  ).replace(/\/$/, '');
-  const credentials = Buffer.from(`${consumerKey}:${consumerSecret}`).toString(
-    'base64'
-  );
-  const tokenResponse = await fetch(
-    `${baseUrl}/oauth/v1/generate?grant_type=client_credentials`,
-    {
-      headers: { Authorization: `Basic ${credentials}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
-    }
-  );
-  const tokenData = await tokenResponse.json();
-  if (!tokenResponse.ok || !tokenData?.access_token) return null;
-
-  const timestamp = getMpesaTimestamp();
-  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString(
-    'base64'
-  );
-  const queryResponse = await fetch(`${baseUrl}/mpesa/stkpushquery/v1/query`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${tokenData.access_token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      BusinessShortCode: shortcode,
-      Password: password,
-      Timestamp: timestamp,
-      CheckoutRequestID: checkoutRequestId,
-    }),
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10000),
-  });
-  const queryData = await queryResponse.json();
-  return queryResponse.ok ? queryData : null;
+  return true;
 }
 
 async function resolveStatusFromDb(checkoutRequestId) {
@@ -198,16 +145,22 @@ export async function GET(req, context) {
 
     const memoryStatus = getCheckoutStatus(checkoutRequestId);
     let dbStatus = await resolveStatusFromDb(checkoutRequestId);
+    let verificationWarning = '';
     let queryConfirmedPaid = false;
+
+    if (dbStatus?.paymentType === 'election_hosting' && dbStatus.status === 'paid') {
+      const payment = await ElectionPayment.findOne({ checkoutRequestId, status: 'paid' });
+      if (payment) await confirmElectionPayment(payment, { actorRole: 'mpesa', metadata: { provider: 'mpesa', reconciled: true } });
+    }
 
     const checkoutAge = dbStatus?.createdAt
       ? Date.now() - new Date(dbStatus.createdAt).getTime()
       : 0;
-    if (dbStatus?.status === 'pending' && checkoutAge >= 20000) {
+    if (dbStatus?.status === 'pending' && checkoutAge >= 20000 && shouldQueryCheckout(checkoutRequestId)) {
       try {
         const queryResult = await queryMpesaCheckout(checkoutRequestId);
-        if (Number(queryResult?.ResultCode) === 0) {
-          queryConfirmedPaid = true;
+        const outcome = mpesaQueryOutcome(queryResult);
+        if (outcome === 'paid') {
           if (dbStatus.paymentType === 'election_hosting') {
             const payment = await ElectionPayment.findOne({
               checkoutRequestId,
@@ -225,39 +178,49 @@ export async function GET(req, context) {
               dbStatus = await resolveStatusFromDb(checkoutRequestId);
             }
           }
-          const callbackPayload = {
-            Body: {
-              stkCallback: {
-                CheckoutRequestID: checkoutRequestId,
-                ResultCode: 0,
-                ResultDesc:
-                  queryResult.ResultDesc ||
-                  'Payment confirmed by M-Pesa status query.',
-                CallbackMetadata: {
-                  Item: [
-                    {
-                      Name: 'Amount',
-                      Value: Number(dbStatus?.amount || 0),
-                    },
-                  ],
+          if (dbStatus.paymentType !== 'election_hosting') {
+            queryConfirmedPaid = true;
+            const callbackPayload = {
+              Body: {
+                stkCallback: {
+                  CheckoutRequestID: checkoutRequestId,
+                  ResultCode: 0,
+                  ResultDesc:
+                    queryResult.ResultDesc ||
+                    'Payment confirmed by M-Pesa status query.',
+                  CallbackMetadata: {
+                    Item: [
+                      {
+                        Name: 'Amount',
+                        Value: Number(dbStatus?.amount || 0),
+                      },
+                    ],
+                  },
                 },
               },
-            },
-          };
-          after(async () => {
-            const callbackRequest = new Request(
-              new URL('/api/payments/mpesa/callback', req.url),
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(callbackPayload),
-              }
-            );
-            await processMpesaCallback(callbackRequest);
-          });
+            };
+            after(async () => {
+              const callbackRequest = new Request(
+                new URL('/api/payments/mpesa/callback', req.url),
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(callbackPayload),
+                }
+              );
+              await processMpesaCallback(callbackRequest);
+            });
+          }
+        } else if (outcome === 'failed' && dbStatus.paymentType === 'election_hosting') {
+          await ElectionPayment.updateOne(
+            { checkoutRequestId, status: 'pending' },
+            { $set: { status: 'failed', resultDesc: queryResult.ResultDesc || 'M-Pesa payment was not completed.' } }
+          );
+          dbStatus = await resolveStatusFromDb(checkoutRequestId);
         }
       } catch (error) {
         console.error('M-Pesa checkout status query failed:', error);
+        verificationWarning = 'Unable to verify with M-Pesa right now. Confirmation will be retried.';
       }
     }
 
@@ -287,6 +250,7 @@ export async function GET(req, context) {
       success: true,
       found: true,
       data: merged,
+      ...(verificationWarning ? { verificationWarning } : {}),
     });
   } catch (error) {
     return NextResponse.json(

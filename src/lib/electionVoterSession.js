@@ -2,14 +2,26 @@ import { createHash, randomBytes } from 'node:crypto';
 import { normalizeEmail } from './elections.js';
 
 export const VOTER_SESSION_MAX_AGE_SECONDS = 2 * 60 * 60;
-export const BOOTH_ACCESS_CODE_MAX_AGE_MS = 5 * 60 * 1000;
-export const BOOTH_SESSION_MAX_AGE_SECONDS = 20 * 60;
+export const BOOTH_ACCESS_CODE_MAX_AGE_MS = 60 * 60 * 1000;
+export const BOOTH_SESSION_MAX_AGE_SECONDS = 60 * 60;
 
 export function normalizeVoterName(value) {
   return String(value || '')
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
+}
+
+export function boothIdentityMatches(voter, { membershipId, fullName, className }) {
+  const normalize = (value) => String(value || '').trim().toLowerCase();
+  return Boolean(
+    normalize(membershipId) &&
+      normalize(className) &&
+      normalizeVoterName(fullName) &&
+      normalize(voter?.membershipId) === normalize(membershipId) &&
+      normalize(voter?.className) === normalize(className) &&
+      normalizeVoterName(voter?.name) === normalizeVoterName(fullName)
+  );
 }
 
 export function normalizeVoterPhone(value) {

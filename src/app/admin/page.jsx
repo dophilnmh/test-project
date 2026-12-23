@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import { jsPDF } from 'jspdf';
 import {
   Check,
@@ -20,6 +21,9 @@ import { formatKsh } from '@/lib/currency';
 import SmsBalanceCard from '@/components/admin/SmsBalanceCard';
 
 export default function AdminDashboardPage() {
+  const { data: session } = useSession();
+  const [timeRequests, setTimeRequests] = useState([]);
+  const [timeRequestsError, setTimeRequestsError] = useState('');
   const [activeTab, setActiveTab] = useState('approvals');
   const [queue, setQueue] = useState([]);
   const [approvedEvents, setApprovedEvents] = useState([]);
@@ -125,6 +129,31 @@ export default function AdminDashboardPage() {
     loadDashboard();
     loadFundRequests();
   }, []);
+
+  useEffect(() => {
+    if (session?.user?.role !== 'superadmin') return undefined;
+    let active = true;
+    async function loadTimeRequests() {
+      try {
+        const response = await fetch('/api/elections/requests', { cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load election time requests.');
+        if (active) {
+          setTimeRequests((data.elections || []).flatMap((election) =>
+            (election.endTimeAdjustmentRequests || [])
+              .filter((request) => request.status === 'pending')
+              .map((request) => ({ ...request, electionName: election.electionName, electionId: election._id }))
+          ));
+          setTimeRequestsError('');
+        }
+      } catch (loadError) {
+        if (active) setTimeRequestsError(loadError.message);
+      }
+    }
+    loadTimeRequests();
+    const timer = window.setInterval(loadTimeRequests, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [session?.user?.role]);
 
   const loadDummyVotes = async () => {
     setLoadingDummyVotes(true);
@@ -852,6 +881,25 @@ export default function AdminDashboardPage() {
       </header>
 
       <SmsBalanceCard />
+
+      {session?.user?.role === 'superadmin' ? (
+        <section className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-lg font-semibold">Election time requests ({timeRequests.length} pending)</h2>
+          {timeRequestsError ? <p role="alert" className="mt-2 text-sm text-destructive">{timeRequestsError}</p> : null}
+          {timeRequests.length ? (
+            <ul className="mt-2 space-y-1 text-sm">
+              {timeRequests.map((request) => (
+                <li key={`${request.electionId}:${request._id}`}>
+                  {request.electionName}: {request.requestedDuration} {request.durationUnit} requested
+                </li>
+              ))}
+            </ul>
+          ) : !timeRequestsError ? <p className="mt-2 text-sm text-muted-foreground">No pending requests.</p> : null}
+          <Link href="/admin/elections#election-time-requests" className="mt-3 inline-block text-sm font-semibold text-primary underline">
+            Review requests and change election time
+          </Link>
+        </section>
+      ) : null}
 
       <section className="grid gap-4 md:grid-cols-3">
         <article className="rounded-2xl border border-border bg-card/85 p-5">
