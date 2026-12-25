@@ -43,7 +43,7 @@ it('orders candidates by votes and uses branch-scoped voter turnout', () => {
       { branch: 'South', votedPosts: ['p1'] },
     ],
     posts: [{ _id: 'p1', name: 'Chair', candidates: [
-      { _id: 'a', name: 'A' }, { _id: 'b', name: 'B' },
+      { _id: 'a', name: 'A' }, { _id: 'b', name: 'B' }, { _id: 'c', name: 'C' },
     ] }],
   }, [
     { _id: { postId: 'p1', candidateId: 'a' }, votes: 1 },
@@ -52,5 +52,13 @@ it('orders candidates by votes and uses branch-scoped voter turnout', () => {
   assert.equal(display.registered, 2);
   assert.equal(display.turnout, 50);
   assert.equal(display.votesCast, 4);
-  assert.deepEqual(display.posts[0].candidates.map((candidate) => candidate.name), ['B', 'A']);
+  assert.deepEqual(display.posts[0].candidates.map(({ name, votes }) => [name, votes]), [['B', 3], ['A', 1], ['C', 0]]);
+  assert.equal(display.finalResultsAvailable, false);
+});
+
+it('marks manually closed and scheduled-ended results as final, but not a stopped election without closure', () => {
+  const election = { voters: [], posts: [], votingStatus: 'closed' };
+  assert.equal(buildLiveDisplay(election, [], null).finalResultsAvailable, false);
+  assert.equal(buildLiveDisplay({ ...election, closedAt: new Date(), lifecycleStatus: 'completed' }, [], null).finalResultsAvailable, true);
+  assert.equal(buildLiveDisplay({ ...election, electionEndAt: '2020-01-01T00:00:00Z' }, [], null).finalResultsAvailable, true);
 });

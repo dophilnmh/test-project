@@ -6,6 +6,9 @@ import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionAuditChain from '@/app/models/ElectionAuditChain';
 import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import User from '@/app/models/User';
+import Organizer from '@/app/models/Organizer';
+import { auditActorName } from '@/lib/electionAuditNames';
 import { verifyElectionAuditChain } from '@/lib/electionAuditChain';
 import { addPdfBranding } from '@/lib/pdfBranding';
 import {
@@ -63,6 +66,20 @@ export async function GET(req, { params }) {
       .lean();
     const chainHead = await ElectionAuditChain.findById(election._id).lean();
     const integrity = verifyElectionAuditChain(entries, chainHead);
+    const accountIds = [...new Set(entries
+      .filter((entry) => !entry.metadata?.actorName && mongoose.isValidObjectId(entry.actorId))
+      .map((entry) => entry.actorId))];
+    const [users, organizers] = accountIds.length ? await Promise.all([
+      User.find({ _id: { $in: accountIds } }).select('name firstName lastName username').lean(),
+      Organizer.find({ _id: { $in: accountIds } }).select('organizationName contactName').lean(),
+    ]) : [[], []];
+    const accountNames = new Map([
+      ...users.map((user) => [String(user._id), user.name || [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username]),
+      ...organizers.map((organizer) => [String(organizer._id), organizer.organizationName || organizer.contactName]),
+    ]);
+    const voterNames = new Map((election.voters || []).map((voter) => [
+      String(voter.membershipId), voter.name,
+    ]));
     const url = new URL(req.url);
     const format = url.searchParams.get('format');
     if (format === 'json') {
@@ -73,6 +90,7 @@ export async function GET(req, { params }) {
             _id: String(entry._id),
             createdAt: entry.createdAt,
             actorId: entry.actorId,
+            actorName: auditActorName(entry, voterNames, accountNames),
             actorEmail: entry.actorEmail,
             actorRole: entry.actorRole,
             action: entry.action,
@@ -97,6 +115,7 @@ export async function GET(req, { params }) {
     }
     const rows = entries.map((entry) => [
       entry.createdAt.toISOString(),
+      auditActorName(entry, voterNames, accountNames) || 'Not recorded',
       entry.actorEmail,
       entry.actorRole,
       entry.action,
@@ -127,7 +146,8 @@ export async function GET(req, { params }) {
         startY: 100,
         head: [[
           'Timestamp (UTC)',
-          'Actor',
+          'Actor name',
+          'Actor account',
           'Role',
           'Action',
           'Details',
@@ -151,19 +171,20 @@ export async function GET(req, { params }) {
         columnStyles: {
           0: { cellWidth: 80 },
           1: { cellWidth: 80 },
-          2: { cellWidth: 40 },
-          3: { cellWidth: 80 },
-          4: { cellWidth: 130 },
-          5: { cellWidth: 60 },
-          6: { cellWidth: 55 },
-          7: { cellWidth: 65 },
-          8: { cellWidth: 60 },
-          9: { cellWidth: 35 },
-          10: { cellWidth: 85 },
+          2: { cellWidth: 80 },
+          3: { cellWidth: 40 },
+          4: { cellWidth: 80 },
+          5: { cellWidth: 130 },
+          6: { cellWidth: 60 },
+          7: { cellWidth: 55 },
+          8: { cellWidth: 65 },
+          9: { cellWidth: 60 },
+          10: { cellWidth: 35 },
           11: { cellWidth: 85 },
-          12: { cellWidth: 65 },
-          13: { cellWidth: 110 },
-          14: { cellWidth: 130 },
+          12: { cellWidth: 85 },
+          13: { cellWidth: 65 },
+          14: { cellWidth: 110 },
+          15: { cellWidth: 130 },
         },
       });
       pdf.addPage();
@@ -196,7 +217,8 @@ export async function GET(req, { params }) {
       `${fileName}.xlsx`,
       [
         { header: 'Timestamp (UTC)', key: 'timestamp', width: 28 },
-        { header: 'Actor', key: 'actor', width: 32 },
+        { header: 'Actor name', key: 'actorName', width: 32 },
+        { header: 'Actor account', key: 'actor', width: 32 },
         { header: 'Role', key: 'role', width: 22 },
         { header: 'Action', key: 'action', width: 28 },
         { header: 'Details', key: 'details', width: 60 },

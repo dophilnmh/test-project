@@ -17,11 +17,11 @@ const electionDisputeEvidenceSchema = new Schema(
       index: true,
     },
     uploadedById: { type: String, default: '' },
-    uploadedByEmail: { type: String, required: true, trim: true, lowercase: true },
+    uploadedByEmail: { type: String, default: '', trim: true, lowercase: true },
     fileName: { type: String, required: true, maxlength: 120 },
     mimeType: {
       type: String,
-      enum: ['image/jpeg', 'image/png', 'application/pdf'],
+      enum: ['image/jpeg', 'image/png', 'application/pdf', 'video/mp4'],
       required: true,
     },
     size: { type: Number, required: true, min: 1 },

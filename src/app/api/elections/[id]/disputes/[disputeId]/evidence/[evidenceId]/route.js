@@ -7,10 +7,6 @@ import ElectionDispute from '@/app/models/ElectionDispute';
 import ElectionDisputeEvidence from '@/app/models/ElectionDisputeEvidence';
 import { decryptDisputeEvidence } from '@/lib/electionDisputeEvidence';
 import { getRequestMetadata } from '@/lib/requestMetadata';
-import {
-  isElectionSuperAdmin,
-  isPlatformOwner,
-} from '@/lib/elections';
 import { canViewDispute } from '@/lib/electionDisputeWorkflow';
 
 function safeFileName(value) {
@@ -49,19 +45,6 @@ export async function GET(request, { params }) {
         { status: 404 }
       );
     }
-    if (
-      !isPlatformOwner(session.user) &&
-      !(
-        ['election_superadmin', 'organizer'].includes(session.user.role) &&
-        isElectionSuperAdmin(session.user, election)
-      )
-    ) {
-      return Response.json(
-        { success: false, message: 'You cannot access evidence for this dispute.' },
-        { status: 403 }
-      );
-    }
-
     const dispute = await ElectionDispute.findOne({
       _id: disputeId,
       electionId: election._id,
@@ -84,7 +67,7 @@ export async function GET(request, { params }) {
       disputeId: dispute._id,
       electionId: election._id,
     }).select(
-      '+encryptedContent +contentIv +contentAuthTag fileName mimeType size'
+      '+encryptedContent +contentIv +contentAuthTag fileName mimeType size sha256'
     );
     if (!evidence) {
       return Response.json(

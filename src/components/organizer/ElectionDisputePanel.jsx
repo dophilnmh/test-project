@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { disputeFileError } from '@/lib/electionDisputeLimits';
 
 async function readJson(response) {
   const data = await response.json();
@@ -36,11 +37,16 @@ export default function ElectionDisputePanel({ election }) {
   async function submitDispute(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    const formData = new FormData(form);
+    const fileError = disputeFileError(formData.getAll('evidence'));
+    if (fileError) {
+      setError(fileError);
+      return;
+    }
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const formData = new FormData(form);
       const data = await readJson(
         await fetch(`/api/elections/${election._id}/disputes`, {
           method: 'POST',
@@ -79,8 +85,8 @@ export default function ElectionDisputePanel({ election }) {
         <h4 className="font-semibold">Disputes and evidence</h4>
         <p className="mt-1 text-sm text-muted-foreground">
           File an election dispute with a written statement and supporting JPEG,
-          PNG, or PDF evidence. Files are encrypted and available only to the
-          assigned organizer and Platform Super Admin.
+          PNG, PDF, or short MP4 evidence. Files are encrypted and available to
+          participants according to the dispute&apos;s forwarding stage.
         </p>
       </div>
 
@@ -129,13 +135,13 @@ export default function ElectionDisputePanel({ election }) {
           />
         </label>
         <label className="block text-sm sm:col-span-2">
-          Evidence files (1-3 files, each up to 4 MB; total up to 8 MB)
+          Optional evidence (up to 3 files, 4 MB each and 8 MB total; MP4 videos
+          up to 30 seconds and 2 MB each)
           <input
             name="evidence"
             type="file"
-            required
             multiple
-            accept="image/jpeg,image/png,application/pdf"
+            accept="image/jpeg,image/png,application/pdf,video/mp4"
             className="mt-1 block w-full text-sm"
           />
         </label>

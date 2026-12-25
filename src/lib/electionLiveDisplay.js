@@ -49,9 +49,12 @@ export function buildLiveDisplay(election, groupedVotes, branch) {
     })).sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
     return { id: String(post._id), name: post.name, candidates };
   });
+  const status = liveDisplayStatus(election);
   return {
     electionName: election.electionName,
-    status: liveDisplayStatus(election),
+    status,
+    serverTime: new Date().toISOString(),
+    finalResultsAvailable: Boolean(election.closedAt || election.lifecycleStatus === 'completed' || status === 'ended'),
     branch,
     electionEndAt: election.electionEndAt,
     registered: voters.length,

@@ -36,4 +36,14 @@ describe('dispute escalation permissions', () => {
     assert.equal(canViewDispute(organizer, election, {}), true);
     assert.equal(canViewDispute(owner, election, {}), true);
   });
+
+  it('keeps a branch-created case and its evidence within the escalation workflow', () => {
+    const dispute = { workflowStage: 'branch_admin', branchName: 'North' };
+    assert.equal(canViewDispute(branch, election, dispute), true);
+    assert.equal(canViewDispute(organizer, election, dispute), false);
+    assert.equal(canViewDispute({ ...branch, branchName: 'South' }, election, dispute), false);
+    assert.equal(nextDisputeStage(branch, election, dispute), 'organizer');
+    dispute.workflowStage = 'organizer';
+    assert.equal(canViewDispute(organizer, election, dispute), true);
+  });
 });

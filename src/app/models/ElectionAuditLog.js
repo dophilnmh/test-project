@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import ElectionAuditChain from './ElectionAuditChain.js';
+import User from './User.js';
+import Organizer from './Organizer.js';
 import {
   calculateAuditEntryHash,
   GENESIS_AUDIT_HASH,
@@ -77,6 +79,27 @@ if (!ElectionAuditLog[auditCreateWrapped]) {
     const docs = entries.map((entry) => ({
       ...(typeof entry?.toObject === 'function' ? entry.toObject() : entry),
     }));
+    const accountIds = [...new Set(docs
+      .filter((entry) => !entry.metadata?.actorName && mongoose.isValidObjectId(entry.actorId))
+      .map((entry) => String(entry.actorId)))];
+    if (accountIds.length) {
+      const users = await User.find({ _id: { $in: accountIds } })
+        .select('name firstName lastName username')
+        .session(options.session || null).lean();
+      const organizers = await Organizer.find({ _id: { $in: accountIds } })
+        .select('organizationName contactName')
+        .session(options.session || null).lean();
+      const names = new Map([
+        ...users.map((user) => [String(user._id), user.name || [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username]),
+        ...organizers.map((organizer) => [String(organizer._id), organizer.organizationName || organizer.contactName]),
+      ]);
+      for (const entry of docs) {
+        const name = names.get(String(entry.actorId || ''));
+        if (name && !entry.metadata?.actorName) {
+          entry.metadata = { ...entry.metadata, actorName: name };
+        }
+      }
+    }
     for (const entry of docs) {
       if (entry.ipAddress === undefined) entry.ipAddress = 'Not available';
       if (entry.userAgent === undefined) entry.userAgent = '';

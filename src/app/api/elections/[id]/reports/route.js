@@ -17,12 +17,12 @@ import {
 import { calculateElectionResults } from '@/lib/electionResults';
 import { safeFileName } from '@/lib/electionWorkbookExports';
 import { addPdfBranding } from '@/lib/pdfBranding';
-import { formatEastAfricaDate } from '@/lib/dateTime';
+import { reportVotingTimes } from '@/lib/electionReportTimes';
 
 async function loadClosedElection(id) {
   const election = await Election.findById(id)
     .select(
-      'electionName cooperativeName electionDate status votingStatus paymentStatus packageSnapshot electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
+      'electionName cooperativeName electionDate openedAt closedAt status votingStatus paymentStatus packageSnapshot electionSuperAdminId electionSuperAdminEmail branches posts voters.branch voters.votedPosts voters.abstainedPosts voters.ballotOpenedAt'
     )
     .lean();
   if (
@@ -41,6 +41,7 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
   const contentHashLabel = verificationCode;
+  const votingTimes = reportVotingTimes(election);
 
   pdf.setFontSize(11);
   pdf.text(election.cooperativeName, margin, 120, {
@@ -54,14 +55,15 @@ function makeReportPdf(election, results, version, generatedAt, verificationCode
   pdf.text('OFFICIAL RESULTS REPORT', margin, 218);
   pdf.setFontSize(11);
   pdf.text(
-    `Election date: ${formatEastAfricaDate(election.electionDate)}`,
+    `Voting opened: ${votingTimes.opened}`,
     margin,
     260
   );
-  pdf.text(`Generated: ${generatedAt.toISOString()}`, margin, 282);
-  pdf.text(`Election ID: ${String(election._id)}`, margin, 304);
-  pdf.text(`Report version: ${version}`, margin, 326);
-  pdf.text(`Verification code: ${verificationCode}`, margin, 348);
+  pdf.text(`Voting closed: ${votingTimes.closed}`, margin, 282);
+  pdf.text(`Generated: ${generatedAt.toISOString()}`, margin, 304);
+  pdf.text(`Election ID: ${String(election._id)}`, margin, 326);
+  pdf.text(`Report version: ${version}`, margin, 348);
+  pdf.text(`Verification code: ${verificationCode}`, margin, 370);
 
   pdf.addPage();
   pdf.setFontSize(18);
@@ -317,6 +319,8 @@ export async function POST(_, { params }) {
       cooperativeName: election.cooperativeName,
       electionName: election.electionName,
       electionDate: election.electionDate,
+      openedAt: election.openedAt || null,
+      closedAt: election.closedAt || null,
       generatedAt: generatedAt.toISOString(),
       version,
       summary: results.summary,

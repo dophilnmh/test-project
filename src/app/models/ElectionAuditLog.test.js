@@ -3,6 +3,8 @@ import { afterEach, describe, it, mock } from 'node:test';
 import mongoose from 'mongoose';
 import ElectionAuditChain from './ElectionAuditChain.js';
 import ElectionAuditLog from './ElectionAuditLog.js';
+import User from './User.js';
+import Organizer from './Organizer.js';
 import { verifyElectionAuditChain } from '../../lib/electionAuditChain.js';
 
 describe('chained election audit creation', () => {
@@ -66,5 +68,27 @@ describe('chained election audit creation', () => {
     assert.ok(result[0] instanceof ElectionAuditLog);
     assert.equal(saved.length, 1);
     assert.equal(saved[0].options.session, session);
+  });
+
+  it('captures account names inside the hashed audit entry', async () => {
+    mockPersistence();
+    const accountId = new mongoose.Types.ObjectId();
+    const query = (results) => ({
+      select() { return this; },
+      session() { return this; },
+      async lean() { return results; },
+    });
+    mock.method(User, 'find', () => query([{ _id: accountId, firstName: 'Ada', lastName: 'Lovelace' }]));
+    mock.method(Organizer, 'find', () => query([]));
+    const result = await ElectionAuditLog.create({
+      electionId: new mongoose.Types.ObjectId(),
+      actorId: String(accountId),
+      action: 'election_approved',
+    });
+    assert.equal(result.metadata.actorName, 'Ada Lovelace');
+    assert.equal(verifyElectionAuditChain([result.toObject()], {
+      sequence: 1,
+      latestHash: result.entryHash,
+    }).status, 'verified');
   });
 });

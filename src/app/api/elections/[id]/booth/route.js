@@ -459,6 +459,7 @@ export async function PUT(req, { params }) {
       action: 'voter_booth_session_started',
       details: `A voter entered a physical booth for branch ${updatedVoter.branch}.`,
       metadata: {
+        actorName: updatedVoter.name,
         membershipId: updatedVoter.membershipId,
         branch: updatedVoter.branch,
       },

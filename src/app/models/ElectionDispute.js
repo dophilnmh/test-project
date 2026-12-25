@@ -12,7 +12,7 @@ const evidenceReferenceSchema = new Schema(
     fileName: { type: String, required: true, maxlength: 120 },
     mimeType: {
       type: String,
-      enum: ['image/jpeg', 'image/png', 'application/pdf'],
+      enum: ['image/jpeg', 'image/png', 'application/pdf', 'video/mp4'],
       required: true,
     },
     size: { type: Number, required: true, min: 1 },

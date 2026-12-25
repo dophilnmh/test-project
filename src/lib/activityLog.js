@@ -96,7 +96,7 @@ export async function recordApiMutation(req, user) {
       actorRole: String(user?.role || ''),
       action,
       details: `${method} request received for ${path}.`,
-      metadata: { method, path, requestId, outcome: 'attempted' },
+      metadata: { actorName: String(user?.name || ''), method, path, requestId, outcome: 'attempted' },
       ...metadata,
     });
     if (method === 'DELETE' && path === `/api/elections/${electionId}`) {

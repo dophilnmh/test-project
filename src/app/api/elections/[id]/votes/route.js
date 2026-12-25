@@ -265,6 +265,26 @@ export async function POST(req, { params }) {
             { session: dbSession }
           );
         }
+        if (
+          !skip &&
+          !(voter.votedPosts || []).length &&
+          !(voter.abstainedPosts || []).length
+        ) {
+          await ElectionAuditLog.create(
+            [{
+              electionId: election._id,
+              actorRole: 'voter',
+              action: 'voter_participated',
+              details: 'Voter participation recorded; ballot choices are not included.',
+              metadata: {
+                actorName: voter.name,
+                membershipId: voter.membershipId,
+                branch: voter.branch,
+              },
+            }],
+            { session: dbSession }
+          );
+        }
         await ElectionAuditLog.create(
           [
             {

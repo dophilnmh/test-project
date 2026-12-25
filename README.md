@@ -27,6 +27,26 @@ Election schedules are entered and displayed in East Africa Time (EAT, UTC+3)
 regardless of the user's or server's timezone. Existing stored times remain
 unchanged.
 
+The big-screen display shows a red LIVE indicator and a quiet minute beep while
+voting is open. If the browser blocks audio, select Enable sound on the display.
+Once voting closes, a separate results section lists every candidate and vote
+count; branch links remain scoped to their branch.
+
+New results PDFs show the recorded opening and closing times in EAT. Existing
+PDF versions remain unchanged; generate a new version to include these times.
+Missing historical times are shown as not recorded.
+
+Disputes may include up to three encrypted JPEG, PNG, PDF, or MP4 files, with
+an 8 MB total limit. Documents are limited to 4 MB each; MP4 videos are limited
+to 2 MB and 30 seconds. Access follows the dispute forwarding workflow.
+
+The election audit records named voter participation separately from anonymous
+ballot responses. The timestamps can still allow participation to be correlated
+with ballot records, so this is not a guarantee of ballot secrecy. Existing
+anonymous vote entries cannot be retroactively attributed to voters.
+Names shown for older entries may be looked up from current account or voter
+records and are not part of those entries' original integrity hashes.
+
 For physical voting, a branch administrator verifies each voter and shares the
 displayed booth link and one-time code. The voter enters the checked admission
 number, name, class, and code on a private device. Codes expire after one hour;

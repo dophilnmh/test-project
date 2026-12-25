@@ -1489,7 +1489,7 @@ export default function ElectionCard({
                   {entry.entryHash || 'Not available'}
                 </p>
                 <p className="mt-1">
-                  {entry.actorEmail || entry.metadata?.username || 'Voter'} ·{' '}
+                  {entry.actorName || entry.actorEmail || entry.metadata?.username || 'Name not recorded'} ·{' '}
                   {entry.actorRole}
                   {entry.metadata?.branch
                     ? ` · ${entry.metadata.branch}`

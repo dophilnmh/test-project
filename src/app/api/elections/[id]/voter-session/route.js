@@ -42,6 +42,7 @@ async function recordFailedCodeAttempt(electionId, voter, attemptCount) {
     action: 'voter_login_failed',
     details: `Voter code verification failed for branch ${voter.branch}.`,
     metadata: {
+      actorName: voter.name,
       membershipId: voter.membershipId,
       branch: voter.branch,
       reason: 'invalid_voter_code',
@@ -291,6 +292,7 @@ export async function POST(req, { params }) {
           action: 'voter_login_failed',
           details: `Voter identity verification failed for branch ${voter.branch}.`,
           metadata: {
+            actorName: voter.name,
             membershipId: voter.membershipId,
             branch: voter.branch,
             reason: 'identity_mismatch',
@@ -320,6 +322,7 @@ export async function POST(req, { params }) {
       action: 'voter_ballot_accessed',
       details: `A voter accessed the ballot for branch ${voter.branch}.`,
       metadata: {
+        actorName: voter.name,
         membershipId: voter.membershipId,
         branch: voter.branch,
       },

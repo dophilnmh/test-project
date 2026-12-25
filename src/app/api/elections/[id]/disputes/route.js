@@ -8,20 +8,29 @@ import ElectionAuditLog from '@/app/models/ElectionAuditLog';
 import ElectionDispute from '@/app/models/ElectionDispute';
 import ElectionDisputeEvidence from '@/app/models/ElectionDisputeEvidence';
 import {
-  detectKycDocumentType,
   ORGANIZER_KYC_ALLOWED_DOCUMENT_TYPES,
-  ORGANIZER_KYC_MAX_DOCUMENT_BYTES,
 } from '@/lib/organizerKyc';
-import { encryptDisputeEvidence } from '@/lib/electionDisputeEvidence';
+import {
+  detectDisputeEvidenceType,
+  encryptDisputeEvidence,
+} from '@/lib/electionDisputeEvidence';
+import {
+  MAX_DISPUTE_FILE_BYTES,
+  MAX_DISPUTE_FILES,
+  MAX_DISPUTE_TOTAL_BYTES,
+  MAX_DISPUTE_VIDEO_BYTES,
+} from '@/lib/electionDisputeLimits';
+import {
+  DisputeRequestTooLarge,
+  MAX_DISPUTE_REQUEST_BYTES,
+  readDisputeFormData,
+} from '@/lib/electionDisputeFormData';
 import { getRequestMetadata } from '@/lib/activityLog';
 import {
   canViewDispute,
   disputeRole,
 } from '@/lib/electionDisputeWorkflow';
 
-const MAX_EVIDENCE_FILES = 3;
-const MAX_TOTAL_EVIDENCE_BYTES = 8 * 1024 * 1024;
-const MAX_REQUEST_BYTES = MAX_TOTAL_EVIDENCE_BYTES + 128 * 1024;
 const DISPUTE_CATEGORIES = [
   'voting',
   'voter_register',
@@ -104,7 +113,7 @@ export async function POST(request, { params }) {
     }
 
     const contentLength = Number(request.headers.get('content-length') || 0);
-    if (contentLength > MAX_REQUEST_BYTES) {
+    if (contentLength > MAX_DISPUTE_REQUEST_BYTES) {
       return NextResponse.json(
         { success: false, message: 'Dispute evidence must total 8 MB or less.' },
         { status: 413 }
@@ -122,7 +131,7 @@ export async function POST(request, { params }) {
     }
     if (!canAccessDisputes(session.user, election)) {
       return NextResponse.json(
-        { success: false, message: 'Only the assigned Election Organizer or a Platform Super Admin can file a dispute.' },
+        { success: false, message: 'You cannot file a dispute for this election.' },
         { status: 403 }
       );
     }
@@ -170,7 +179,7 @@ export async function POST(request, { params }) {
             actorRole: session.user.role,
             action: 'election_dispute_filed',
             details: 'Observer recorded a voter dispute.',
-            metadata: { disputeId: String(dispute._id), category, branchName: dispute.branchName },
+            metadata: { disputeId: String(dispute._id), category, branchName: dispute.branchName, actorName: String(session.user.name || '') },
             ...getRequestMetadata(request),
           }], { session: dbSession });
         });
@@ -180,19 +189,14 @@ export async function POST(request, { params }) {
       return NextResponse.json({ success: true, message: 'Dispute recorded. Forward it to the Branch Admin when ready.', dispute }, { status: 201 });
     }
 
-    if (!['organizer', 'superadmin'].includes(disputeRole(session.user, election))) {
-      return NextResponse.json(
-        { success: false, message: 'Only the assigned Election Organizer or a Platform Super Admin can file this dispute.' },
-        { status: 403 }
-      );
-    }
-    const formData = await request.formData();
+    const role = disputeRole(session.user, election);
+    const formData = await readDisputeFormData(request);
     const title = String(formData.get('title') || '').trim();
     const category = String(formData.get('category') || '').trim();
     const statement = String(formData.get('statement') || '').trim();
     const fileValues = formData.getAll('evidence');
-    const files = fileValues.filter(
-      (file) => file && typeof file !== 'string'
+    const files = fileValues.filter((file) =>
+      file && typeof file !== 'string' && (file.name || file.size)
     );
     if (
       title.length < 5 ||
@@ -200,12 +204,11 @@ export async function POST(request, { params }) {
       !DISPUTE_CATEGORIES.includes(category) ||
       statement.length < 20 ||
       statement.length > 5000 ||
-      files.length < 1 ||
-      files.length > MAX_EVIDENCE_FILES ||
-      files.length !== fileValues.length
+      files.length > MAX_DISPUTE_FILES ||
+      fileValues.some((file) => typeof file === 'string')
     ) {
       return NextResponse.json(
-        { success: false, message: 'Provide a title, dispute category, a 20-5000 character statement, and 1-3 evidence files.' },
+        { success: false, message: 'Provide a title, dispute category, a 20-5000 character statement, and up to 3 evidence files.' },
         { status: 400 }
       );
     }
@@ -213,10 +216,16 @@ export async function POST(request, { params }) {
     let totalBytes = 0;
     const evidence = [];
     for (const file of files) {
+      if (file.type === 'video/mp4' && file.size > MAX_DISPUTE_VIDEO_BYTES) {
+        return NextResponse.json(
+          { success: false, message: 'Each video must be no larger than 2 MB.' },
+          { status: 400 }
+        );
+      }
       if (
         typeof file.arrayBuffer !== 'function' ||
         file.size < 1 ||
-        file.size > ORGANIZER_KYC_MAX_DOCUMENT_BYTES
+        file.size > MAX_DISPUTE_FILE_BYTES
       ) {
         return NextResponse.json(
           { success: false, message: 'Each evidence file must be no larger than 4 MB.' },
@@ -225,7 +234,7 @@ export async function POST(request, { params }) {
       }
 
       totalBytes += file.size;
-      if (totalBytes > MAX_TOTAL_EVIDENCE_BYTES) {
+      if (totalBytes > MAX_DISPUTE_TOTAL_BYTES) {
         return NextResponse.json(
           { success: false, message: 'Dispute evidence must total 8 MB or less.' },
           { status: 400 }
@@ -233,18 +242,17 @@ export async function POST(request, { params }) {
       }
 
       const content = Buffer.from(await file.arrayBuffer());
-      const mimeType = detectKycDocumentType(content);
+      const mimeType = detectDisputeEvidenceType(content);
       if (
         !mimeType ||
-        !ORGANIZER_KYC_ALLOWED_DOCUMENT_TYPES.includes(mimeType) ||
+        ![...ORGANIZER_KYC_ALLOWED_DOCUMENT_TYPES, 'video/mp4'].includes(mimeType) ||
         file.type !== mimeType
       ) {
         return NextResponse.json(
-          { success: false, message: 'Evidence must be a valid JPEG, PNG, or PDF file.' },
+          { success: false, message: 'Evidence must be a JPEG, PNG, PDF, or MP4 video up to 30 seconds and 2 MB.' },
           { status: 400 }
         );
       }
-
       evidence.push({
         fileName: safeFileName(file.name),
         mimeType,
@@ -265,6 +273,10 @@ export async function POST(request, { params }) {
               filedById: String(session.user.id || ''),
               filedByEmail: String(session.user.email || '').trim().toLowerCase(),
               filedByRole: String(session.user.role || ''),
+              branchName: ['observer', 'branch_admin'].includes(role)
+                ? String(session.user.branchName || '').trim() : '',
+              ...((formData.has('workflow') || ['observer', 'branch_admin'].includes(role))
+                ? { workflowStage: role } : {}),
               title,
               category,
               statement,
@@ -272,7 +284,7 @@ export async function POST(request, { params }) {
           ],
           { session: dbSession }
         );
-        const evidenceRecords = await ElectionDisputeEvidence.create(
+        const evidenceRecords = evidence.length ? await ElectionDisputeEvidence.create(
           evidence.map((item) => ({
             electionId: election._id,
             disputeId: dispute._id,
@@ -281,7 +293,7 @@ export async function POST(request, { params }) {
             ...item,
           })),
           { session: dbSession }
-        );
+        ) : [];
         dispute.evidence = evidenceRecords.map((record) => ({
           evidenceId: record._id,
           fileName: record.fileName,
@@ -303,6 +315,7 @@ export async function POST(request, { params }) {
               metadata: {
                 disputeId: String(dispute._id),
                 category,
+                actorName: String(session.user.name || ''),
                 evidence: evidenceRecords.map((item) => ({
                   evidenceId: String(item._id),
                   fileName: item.fileName,
@@ -322,7 +335,9 @@ export async function POST(request, { params }) {
     return NextResponse.json(
       {
         success: true,
-        message: 'Dispute and encrypted evidence submitted for Super Admin review.',
+        message: formData.has('workflow')
+          ? 'Dispute recorded. Forward it when ready.'
+          : 'Dispute submitted for Super Admin review.',
         dispute,
       },
       { status: 201 }
@@ -330,7 +345,7 @@ export async function POST(request, { params }) {
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error.message || 'Unable to file this election dispute.' },
-      { status: 500 }
+      { status: error instanceof DisputeRequestTooLarge ? 413 : 500 }
     );
   }
 }
