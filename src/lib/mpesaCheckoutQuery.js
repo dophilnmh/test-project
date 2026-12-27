@@ -14,6 +14,26 @@ export function mpesaTimestamp(date = new Date()) {
   return `${part('year')}${part('month')}${part('day')}${part('hour')}${part('minute')}${part('second')}`;
 }
 
+export async function readMpesaAccessToken(response) {
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `M-Pesa authorization returned an unexpected response (HTTP ${response.status}). Check the deployed MPESA_BASE_URL.`
+    );
+  }
+  if (!response.ok || !data?.access_token) {
+    throw new Error(
+      typeof data?.errorMessage === 'string' && data.errorMessage.trim()
+        ? data.errorMessage
+        : `M-Pesa authorization failed (HTTP ${response.status}). Check the deployed M-Pesa configuration.`
+    );
+  }
+  return data.access_token;
+}
+
 export async function queryMpesaCheckout(checkoutRequestId) {
   const consumerKey = String(process.env.MPESA_CONSUMER_KEY || '').trim();
   const consumerSecret = String(process.env.MPESA_CONSUMER_SECRET || '').trim();
@@ -26,23 +46,20 @@ export async function queryMpesaCheckout(checkoutRequestId) {
   const configuredBaseUrl = String(process.env.MPESA_BASE_URL || '').trim();
   const isLive = String(process.env.MPESA_ENV || '').trim().toLowerCase() === 'live';
   const baseUrl = (configuredBaseUrl ||
-    (isLive ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke')).replace(/\/$/, '');
+    (isLive ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke')).replace(/\/+$/, '');
   const credentials = Buffer.from(`${consumerKey}:${consumerSecret}`).toString('base64');
   const tokenResponse = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
     headers: { Authorization: `Basic ${credentials}` },
     cache: 'no-store',
     signal: AbortSignal.timeout(10000),
   });
-  const tokenData = await tokenResponse.json();
-  if (!tokenResponse.ok || !tokenData?.access_token) {
-    throw new Error('M-Pesa authorization for status verification failed.');
-  }
+  const accessToken = await readMpesaAccessToken(tokenResponse);
 
   const timestamp = mpesaTimestamp();
   const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
   const response = await fetch(`${baseUrl}/mpesa/stkpushquery/v1/query`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${tokenData.access_token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ BusinessShortCode: shortcode, Password: password, Timestamp: timestamp, CheckoutRequestID: checkoutRequestId }),
     cache: 'no-store',
     signal: AbortSignal.timeout(10000),

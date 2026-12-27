@@ -118,6 +118,12 @@ control.
 | SMS | `API_KEY`, `PARTNER_ID`, `SENDERID` |
 | Application | `PUBLIC_APP_URL`, `NODE_ENV`, `MERCH_PLATFORM_COMMISSION_PERCENT`, `VOTING_PLATFORM_COMMISSION_PERCENT` |
 
+For M-Pesa, set `MPESA_BASE_URL` to `https://api.safaricom.co.ke` for live
+transactions or `https://sandbox.safaricom.co.ke` for sandbox transactions.
+This is the Safaricom API origin, not your application's callback URL.
+`MPESA_CALLBACK_URL` must be the publicly reachable HTTPS callback route.
+Check the deployment provider's environment settings and redeploy after changes.
+
 Use strong, unique values for authentication secrets. For production, store
 credentials in the hosting provider's secret manager and configure the public
 application URL and callback URLs to match the deployed domain.

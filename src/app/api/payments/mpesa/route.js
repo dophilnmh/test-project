@@ -19,7 +19,7 @@ import User from '@/app/models/User';
 import { createTicketCode, createEntryCode } from '@/lib/ticketing';
 import { resolveTicketReferral } from '@/lib/ticketReferral';
 import { isElectionSuperAdmin } from '@/lib/elections';
-import { mpesaTimestamp } from '@/lib/mpesaCheckoutQuery';
+import { mpesaTimestamp, readMpesaAccessToken } from '@/lib/mpesaCheckoutQuery';
 
 function normalizePhone(phone) {
   const trimmed = String(phone || '').replace(/\s+/g, '');
@@ -92,11 +92,11 @@ function resolveMpesaRuntimeConfig() {
     .trim()
     .toLowerCase();
 
-  const baseUrl = baseUrlFromEnv
+  const baseUrl = (baseUrlFromEnv
     ? baseUrlFromEnv
     : envMode === 'live'
       ? 'https://api.safaricom.co.ke'
-      : 'https://sandbox.safaricom.co.ke';
+      : 'https://sandbox.safaricom.co.ke').replace(/\/+$/, '');
 
   const isSandboxBaseUrl = /sandbox\.safaricom\.co\.ke/i.test(baseUrl);
   const isLiveBaseUrl = /api\.safaricom\.co\.ke/i.test(baseUrl);
@@ -170,14 +170,7 @@ async function getAccessToken(baseUrl) {
     throw new Error(`Unable to reach M-Pesa auth service: ${error.message}`);
   }
 
-  const data = await readResponseBody(response);
-  if (!response.ok || !data?.access_token) {
-    throw new Error(
-      data?.errorMessage || data?.raw || 'Failed to get M-Pesa access token'
-    );
-  }
-
-  return data.access_token;
+  return readMpesaAccessToken(response);
 }
 
 function calcVoteAmount(campaign, packageId, packageName, quantity) {
