@@ -41,7 +41,7 @@ it('checks the exact checkout with an authenticated provider request', async (t)
       ok: true,
       json: async () => calls.length === 1
         ? { access_token: 'provider-token' }
-        : { ResponseCode: '0', ResultCode: '0' },
+        : { ResponseCode: '0', ResultCode: '0', CheckoutRequestID: 'checkout-123' },
     };
   });
   const result = await queryMpesaCheckout('checkout-123');
@@ -51,4 +51,31 @@ it('checks the exact checkout with an authenticated provider request', async (t)
   assert.equal(body.CheckoutRequestID, 'checkout-123');
   assert.equal(body.BusinessShortCode, '174379');
   assert.match(body.Timestamp, /^\d{14}$/);
+});
+
+it('rejects successful query responses without the requested checkout ID', async (t) => {
+  const config = {
+    MPESA_CONSUMER_KEY: 'test-key',
+    MPESA_CONSUMER_SECRET: 'test-secret',
+    MPESA_SHORTCODE: '174379',
+    MPESA_PASSKEY: 'test-passkey',
+  };
+  for (const [key, value] of Object.entries(config)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  let responseId = 'other-checkout';
+  t.mock.method(globalThis, 'fetch', async (url) => ({
+    ok: true,
+    json: async () => url.includes('/oauth/')
+      ? { access_token: 'provider-token' }
+      : { ResponseCode: '0', ResultCode: '0', CheckoutRequestID: responseId },
+  }));
+  await assert.rejects(queryMpesaCheckout('checkout-123'), /requested checkout ID/);
+  responseId = undefined;
+  await assert.rejects(queryMpesaCheckout('checkout-123'), /requested checkout ID/);
 });

@@ -26,7 +26,7 @@ export async function GET(request, { params }) {
     await connect();
     let election = await Election.findById(id)
       .select(
-        'electionName cooperativeName electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus'
+        'electionName cooperativeName electionSuperAdminId electionSuperAdminEmail organizerPhone packageSnapshot paymentStatus status lifecycleStatus'
       )
       .lean();
     if (!election) {

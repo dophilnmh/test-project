@@ -49,5 +49,12 @@ export async function queryMpesaCheckout(checkoutRequestId) {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result?.errorMessage || 'M-Pesa status verification failed.');
+  if (
+    (result?.CheckoutRequestID && result.CheckoutRequestID !== checkoutRequestId) ||
+    (String(result?.ResponseCode) === '0' && result?.ResultCode != null &&
+      result.CheckoutRequestID !== checkoutRequestId)
+  ) {
+    throw new Error('M-Pesa did not confirm the requested checkout ID.');
+  }
   return result;
 }

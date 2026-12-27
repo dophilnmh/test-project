@@ -246,6 +246,10 @@ export async function POST(req) {
           (await ElectionPayment.findOne({ checkoutRequestId }));
         if (payment) {
           if (payment.status === 'paid') {
+            await confirmElectionPayment(payment, {
+              actorRole: 'mpesa',
+              metadata: { provider: 'mpesa', checkoutRequestId, reconciled: true },
+            });
             verifiedPaid = true;
             electionOutcome = 'paid';
           } else {

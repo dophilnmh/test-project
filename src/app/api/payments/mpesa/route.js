@@ -972,7 +972,17 @@ export async function POST(req) {
     const { mode, baseUrl, transactionType, partyB } =
       resolveMpesaRuntimeConfig();
 
-    const accessToken = await getAccessToken(baseUrl);
+    let accessToken;
+    try {
+      accessToken = await getAccessToken(baseUrl);
+    } catch (error) {
+      if (electionPayment) {
+        electionPayment.status = 'failed';
+        electionPayment.resultDesc = 'Unable to authorize with M-Pesa.';
+        await electionPayment.save();
+      }
+      throw error;
+    }
     const timestamp = getTimestamp();
     const businessShortCode = normalizeDigits(
       process.env.MPESA_SHORTCODE || partyB || ''
@@ -981,6 +991,11 @@ export async function POST(req) {
 
     if (!businessShortCode || !resolvedPartyB) {
       await restoreReservation();
+      if (electionPayment) {
+        electionPayment.status = 'failed';
+        electionPayment.resultDesc = 'Invalid M-Pesa shortcode/till configuration.';
+        await electionPayment.save();
+      }
       return NextResponse.json(
         {
           success: false,
@@ -1068,7 +1083,8 @@ export async function POST(req) {
 
     const data = await readResponseBody(response);
 
-    if (!response.ok || data?.errorCode) {
+    if (!response.ok || data?.errorCode ||
+        (data?.ResponseCode != null && String(data.ResponseCode) !== '0')) {
       await restoreReservation();
       if (electionPayment) {
         electionPayment.status = 'failed';

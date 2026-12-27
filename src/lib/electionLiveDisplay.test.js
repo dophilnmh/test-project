@@ -36,7 +36,7 @@ it('limits link creation to the assigned roles and branch', () => {
 
 it('orders candidates by votes and uses branch-scoped voter turnout', () => {
   const display = buildLiveDisplay({
-    electionName: 'Election',
+    electionName: 'KISUMU POLY',
     voters: [
       { branch: 'North', votedPosts: ['p1'] },
       { branch: 'North', votedPosts: [] },
@@ -49,6 +49,7 @@ it('orders candidates by votes and uses branch-scoped voter turnout', () => {
     { _id: { postId: 'p1', candidateId: 'a' }, votes: 1 },
     { _id: { postId: 'p1', candidateId: 'b' }, votes: 3 },
   ], 'North');
+  assert.equal(display.electionName, 'KISUMU POLY');
   assert.equal(display.registered, 2);
   assert.equal(display.turnout, 50);
   assert.equal(display.votesCast, 4);

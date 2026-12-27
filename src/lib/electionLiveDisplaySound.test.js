@@ -1,68 +1,87 @@
 import assert from 'node:assert/strict';
-import { afterEach, it, mock } from 'node:test';
+import { it } from 'node:test';
 import { LIVE_BEEP_INTERVAL_MS, startLiveDisplaySound } from './electionLiveDisplaySound.js';
 
-afterEach(() => mock.restoreAll());
-
-it('plays softly every minute only while enabled and before the latest end time', async () => {
+it('plays once per minute until the latest end time and clears the timer on stop', async (t) => {
   let tick;
-  let interval;
   let cleared;
   let sounds = 0;
-  const levels = [];
-  const statuses = [];
+  let pauses = 0;
   let now = Date.parse('2027-01-01T10:00:00Z');
   let end = '2027-01-01T10:02:00Z';
-  mock.method(globalThis, 'setInterval', (callback, delay) => {
+  const statuses = [];
+  t.mock.method(globalThis, 'setInterval', (callback, delay) => {
     tick = callback;
-    interval = delay;
+    assert.equal(delay, 60_000);
+    assert.equal(delay, LIVE_BEEP_INTERVAL_MS);
     return 17;
   });
-  mock.method(globalThis, 'clearInterval', (id) => { cleared = id; });
+  t.mock.method(globalThis, 'clearInterval', (id) => { cleared = id; });
   const audio = {
-    state: 'suspended',
-    currentTime: 1,
-    destination: {},
-    async resume() { this.state = 'running'; this.onstatechange(); },
-    async close() { this.state = 'closed'; },
-    createOscillator() {
-      return {
-        frequency: { setValueAtTime() {} },
-        connect() {}, disconnect() {},
-        start() { sounds += 1; }, stop() {},
-      };
-    },
-    createGain() {
-      return {
-        gain: {
-          setValueAtTime(value) { levels.push(value); },
-          linearRampToValueAtTime(value) { levels.push(value); },
-        },
-        connect() {}, disconnect() {},
-      };
-    },
+    currentTime: 5,
+    async play() { sounds += 1; },
+    pause() { pauses += 1; },
   };
   const sound = startLiveDisplaySound(audio, () => end, () => now, (status) => statuses.push(status));
-  assert.equal(interval, LIVE_BEEP_INTERVAL_MS);
-  assert.equal(interval, 60_000);
-  tick();
   assert.equal(sounds, 0);
-  await sound.enable();
   now += 60_000;
-  tick();
+  await tick();
   assert.equal(sounds, 1);
-  assert.equal(Math.max(...levels), 0.025);
+  assert.equal(audio.currentTime, 0);
   end = '2027-01-01T10:03:00Z';
   now += 60_000;
-  tick();
+  await tick();
   assert.equal(sounds, 2);
   now += 60_000;
-  tick();
+  await tick();
   assert.equal(sounds, 2);
-  await sound.stop();
+  sound.stop();
   assert.equal(cleared, 17);
-  tick();
+  assert.equal(pauses, 1);
+  await tick();
   assert.equal(sounds, 2);
-  assert.equal(audio.state, 'closed');
-  assert.deepEqual(statuses, ['blocked', 'enabled', 'enabled']);
+  assert.deepEqual(statuses, ['enabled', 'enabled']);
+});
+
+it('offers a user-gesture retry when autoplay is blocked', async (t) => {
+  let tick;
+  let blocked = true;
+  const statuses = [];
+  t.mock.method(globalThis, 'setInterval', (callback) => { tick = callback; return 1; });
+  t.mock.method(globalThis, 'clearInterval', () => {});
+  t.mock.method(console, 'error', () => {});
+  const audio = {
+    currentTime: 0,
+    async play() {
+      if (blocked) throw Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' });
+    },
+    pause() {},
+  };
+  const sound = startLiveDisplaySound(audio, () => null, Date.now, (status) => statuses.push(status));
+  await tick();
+  blocked = false;
+  await sound.enable();
+  assert.deepEqual(statuses, ['blocked', 'enabled']);
+  sound.stop();
+});
+
+it('stops playback if the election pauses while a play request is pending', async (t) => {
+  let tick;
+  let resolvePlay;
+  let pauses = 0;
+  const statuses = [];
+  t.mock.method(globalThis, 'setInterval', (callback) => { tick = callback; return 1; });
+  t.mock.method(globalThis, 'clearInterval', () => {});
+  const audio = {
+    currentTime: 0,
+    play: () => new Promise((resolve) => { resolvePlay = resolve; }),
+    pause() { pauses += 1; },
+  };
+  const sound = startLiveDisplaySound(audio, () => null, Date.now, (status) => statuses.push(status));
+  const pending = tick();
+  sound.stop();
+  resolvePlay();
+  await pending;
+  assert.equal(pauses, 2);
+  assert.deepEqual(statuses, []);
 });

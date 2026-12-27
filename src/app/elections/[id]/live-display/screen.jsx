@@ -115,15 +115,15 @@ export default function LiveDisplay({ electionId }) {
 
   useEffect(() => {
     if (!isLive) return undefined;
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) {
+    if (!window.Audio) {
       setSoundStatus('unavailable');
       return undefined;
     }
 
     let audio;
     try {
-      audio = new AudioContextClass();
+      audio = new Audio('/assets/audio.mp3');
+      audio.preload = 'auto';
     } catch (soundError) {
       console.error('Unable to initialize live display sound:', soundError);
       setSoundStatus('unavailable');
@@ -138,7 +138,7 @@ export default function LiveDisplay({ electionId }) {
     audioRef.current = sound;
     return () => {
       audioRef.current = null;
-      sound.stop().catch((soundError) => console.error('Unable to close live display sound:', soundError));
+      sound.stop();
     };
   }, [isLive]);
 
@@ -187,9 +187,9 @@ export default function LiveDisplay({ electionId }) {
     <main className="flex h-screen flex-col overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 p-4 text-white sm:p-6">
       <header className="shrink-0">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1 text-center">
             <p className="text-lg font-bold uppercase tracking-[0.3em] text-cyan-300">Live election display</p>
-            <h1 className="text-4xl font-black tracking-tight sm:text-5xl">{display?.electionName || 'Election progress'}</h1>
+            <h1 className="break-words text-5xl font-black tracking-tight text-white sm:text-6xl">{display?.electionName || 'Election progress'}</h1>
             {display?.branch ? <p className="mt-1 text-xl text-cyan-100">Branch: {display.branch}</p> : null}
           </div>
           <div className="flex flex-wrap items-center gap-3">

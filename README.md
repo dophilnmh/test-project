@@ -27,8 +27,9 @@ Election schedules are entered and displayed in East Africa Time (EAT, UTC+3)
 regardless of the user's or server's timezone. Existing stored times remain
 unchanged.
 
-The big-screen display shows a red LIVE indicator and a quiet minute beep while
-voting is open. If the browser blocks audio, select Enable sound on the display.
+The big-screen display shows the election name, a red LIVE indicator and the
+provided audio notification every minute while voting is open. If the browser
+blocks audio, select Enable sound on the display.
 Once voting closes, a separate results section lists every candidate and vote
 count; branch links remain scoped to their branch.
 
@@ -54,7 +55,8 @@ issuing another voter's code does not invalidate existing voters' codes.
 Election time requests appear on the Super Admin dashboard and can be reviewed
 under Election Hosting. M-Pesa hosting payments are marked paid only after
 provider verification; the payment page resumes checking pending attempts
-after a refresh.
+after a refresh. If a callback cannot be verified immediately, keep the payment
+page open or return later so it can retry the provider status query.
 
 - Cloudinary image and media uploads
 

@@ -207,7 +207,7 @@ export default function ElectionPaymentPage({ params }) {
         })
       );
       setCheckoutId(data.checkoutRequestId);
-      setNotice(data.message || 'M-Pesa payment prompt sent. Approve it on your phone.');
+      setNotice(data.customerMessage || 'M-Pesa payment prompt sent. Approve it on your phone.');
     } catch (paymentError) {
       setError(paymentError.message || 'Unable to start M-Pesa payment.');
     } finally {
