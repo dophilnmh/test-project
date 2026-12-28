@@ -82,6 +82,9 @@ export default function LiveDisplay({ electionId }) {
       if (requestNumber <= acceptedRequestRef.current) return;
       if ([401, 403, 404].includes(response.status)) setDisplay(null);
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load the display.');
+      if (typeof data.display?.electionName !== 'string' || !data.display.electionName.trim()) {
+        throw new Error('The saved election name is missing.');
+      }
       acceptedRequestRef.current = requestNumber;
       const serverTime = new Date(data.display.serverTime).getTime();
       if (Number.isFinite(serverTime)) setServerOffset(serverTime - Date.now());
@@ -188,8 +191,7 @@ export default function LiveDisplay({ electionId }) {
       <header className="shrink-0">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 text-center">
-            <p className="text-lg font-bold uppercase tracking-[0.3em] text-cyan-300">Live election display</p>
-            <h1 className="break-words text-5xl font-black tracking-tight text-white sm:text-6xl">{display?.electionName || 'Election progress'}</h1>
+            {display ? <h1 className="break-words text-5xl font-black tracking-tight text-white sm:text-6xl">{display.electionName}</h1> : null}
             {display?.branch ? <p className="mt-1 text-xl text-cyan-100">Branch: {display.branch}</p> : null}
           </div>
           <div className="flex flex-wrap items-center gap-3">

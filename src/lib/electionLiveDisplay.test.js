@@ -58,8 +58,18 @@ it('orders candidates by votes and uses branch-scoped voter turnout', () => {
 });
 
 it('marks manually closed and scheduled-ended results as final, but not a stopped election without closure', () => {
-  const election = { voters: [], posts: [], votingStatus: 'closed' };
+  const election = { electionName: 'Example Election', voters: [], posts: [], votingStatus: 'closed' };
   assert.equal(buildLiveDisplay(election, [], null).finalResultsAvailable, false);
   assert.equal(buildLiveDisplay({ ...election, closedAt: new Date(), lifecycleStatus: 'completed' }, [], null).finalResultsAvailable, true);
   assert.equal(buildLiveDisplay({ ...election, electionEndAt: '2020-01-01T00:00:00Z' }, [], null).finalResultsAvailable, true);
+});
+
+it('uses each saved election name exactly and rejects a missing name', () => {
+  const election = { voters: [], posts: [], votingStatus: 'closed' };
+  for (const electionName of ['Kisumu Polytechnic Elections', 'Branch Officers 2027']) {
+    assert.equal(buildLiveDisplay({ ...election, electionName }, [], null).electionName, electionName);
+    assert.equal(buildLiveDisplay({ ...election, electionName }, [], 'North').electionName, electionName);
+  }
+  assert.throws(() => buildLiveDisplay(election, [], null), /saved election name is missing/);
+  assert.throws(() => buildLiveDisplay({ ...election, electionName: '  ' }, [], null), /saved election name is missing/);
 });

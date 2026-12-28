@@ -8,5 +8,5 @@ export const metadata = {
 
 export default async function LiveDisplayPage({ params }) {
   const { id } = await params;
-  return <LiveDisplay electionId={id} />;
+  return <LiveDisplay key={id} electionId={id} />;
 }

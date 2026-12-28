@@ -30,6 +30,9 @@ export function liveDisplayScope(user, election) {
 }
 
 export function buildLiveDisplay(election, groupedVotes, branch) {
+  if (typeof election.electionName !== 'string' || !election.electionName.trim()) {
+    throw new Error('The saved election name is missing.');
+  }
   const voters = branch
     ? election.voters.filter((voter) => voter.branch === branch)
     : election.voters;
