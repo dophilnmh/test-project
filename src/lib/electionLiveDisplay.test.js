@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { buildLiveDisplay, liveDisplayLeaders, liveDisplayScope, liveDisplayStatus } from './electionLiveDisplay.js';
+import { advanceLiveDisplayScroll, buildLiveDisplay, liveDisplayLeaders, liveDisplayPercentage, liveDisplayScope, liveDisplayStatus } from './electionLiveDisplay.js';
 
 it('identifies winners and ties without declaring a winner when no votes were cast', () => {
   const candidates = [
@@ -37,24 +37,42 @@ it('limits link creation to the assigned roles and branch', () => {
 it('orders candidates by votes and uses branch-scoped voter turnout', () => {
   const display = buildLiveDisplay({
     electionName: 'KISUMU POLY',
+    cooperativeName: 'Kisumu Polytechnic',
     voters: [
       { branch: 'North', votedPosts: ['p1'] },
       { branch: 'North', votedPosts: [] },
       { branch: 'South', votedPosts: ['p1'] },
     ],
     posts: [{ _id: 'p1', name: 'Chair', candidates: [
-      { _id: 'a', name: 'A' }, { _id: 'b', name: 'B' }, { _id: 'c', name: 'C' },
+      { _id: 'a', name: 'A', photoUrl: 'https://example.test/a.jpg', branch: 'North' },
+      { _id: 'b', name: 'B' }, { _id: 'c', name: 'C' },
     ] }],
   }, [
     { _id: { postId: 'p1', candidateId: 'a' }, votes: 1 },
     { _id: { postId: 'p1', candidateId: 'b' }, votes: 3 },
   ], 'North');
   assert.equal(display.electionName, 'KISUMU POLY');
+  assert.equal(display.cooperativeName, 'Kisumu Polytechnic');
+  assert.equal(display.posts[0].candidates.find((candidate) => candidate.id === 'a').photoUrl, 'https://example.test/a.jpg');
+  assert.equal(display.posts[0].candidates.find((candidate) => candidate.id === 'a').branch, 'North');
   assert.equal(display.registered, 2);
   assert.equal(display.turnout, 50);
   assert.equal(display.votesCast, 4);
   assert.deepEqual(display.posts[0].candidates.map(({ name, votes }) => [name, votes]), [['B', 3], ['A', 1], ['C', 0]]);
   assert.equal(display.finalResultsAvailable, false);
+});
+
+it('calculates candidate shares using votes for their position', () => {
+  assert.equal(liveDisplayPercentage(1, 3), 33.33);
+  assert.equal(liveDisplayPercentage(2, 3), 66.67);
+  assert.equal(liveDisplayPercentage(0, 0), 0);
+});
+
+it('scrolls smoothly and wraps at the start of the duplicate candidate list', () => {
+  assert.equal(advanceLiveDisplayScroll(100, 500, 40), 101);
+  assert.equal(advanceLiveDisplayScroll(499, 500, 40), 0);
+  assert.equal(advanceLiveDisplayScroll(100, 500, 5000), 101.25);
+  assert.equal(advanceLiveDisplayScroll(100, 0, 40), 0);
 });
 
 it('marks manually closed and scheduled-ended results as final, but not a stopped election without closure', () => {

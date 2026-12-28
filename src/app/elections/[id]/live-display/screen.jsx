@@ -1,40 +1,151 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Radio } from 'lucide-react';
-import { useLogoColor } from '@/components/ui/CandidateColorFrame';
-import { liveDisplayLeaders } from '@/lib/electionLiveDisplay';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Maximize, Radio, Trophy, Users, Vote } from 'lucide-react';
+import { advanceLiveDisplayScroll, liveDisplayLeaders, liveDisplayPercentage } from '@/lib/electionLiveDisplay';
 import { startLiveDisplaySound } from '@/lib/electionLiveDisplaySound';
+import styles from './screen.module.css';
 
-function LiveBoardCandidate({ candidate }) {
-  const { color } = useLogoColor(candidate.logoUrl);
+function CandidatePhoto({ candidate, large = false }) {
+  const [failedUrl, setFailedUrl] = useState('');
+  const showPhoto = candidate.photoUrl && candidate.photoUrl !== failedUrl;
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border-l-4 bg-slate-800 px-3 py-2" style={{ borderColor: color || '#64748b' }}>
-      <span className="min-w-0 break-words">{candidate.name}</span>
-      <strong className="tabular-nums">{candidate.votes.toLocaleString()}</strong>
+    <div className={large ? styles.winnerPhoto : styles.candidatePhoto}>
+      {showPhoto ? (
+        <img src={candidate.photoUrl} alt="" onError={() => setFailedUrl(candidate.photoUrl)} />
+      ) : (
+        <span aria-hidden="true">{candidate.name.slice(0, 1).toUpperCase()}</span>
+      )}
     </div>
   );
 }
 
-function AllCandidateResults({ posts }) {
+function WinnerCard({ post, final }) {
+  const leaders = liveDisplayLeaders(post.candidates);
+  const tied = leaders.length > 1;
   return (
-    <aside aria-label="All candidate results" tabIndex={0} className="min-h-0 overflow-y-auto rounded-xl border border-cyan-400/40 bg-slate-900 p-4">
-      <h2 className="mb-4 text-3xl font-black text-cyan-200">All candidate results</h2>
-      {posts.map((post) => (
-        <section key={post.id} className="mb-5">
-          <h3 className="mb-2 text-2xl font-bold">{post.name}</h3>
-          <table className="w-full text-left text-lg">
-            <thead><tr className="text-cyan-200"><th scope="col">Candidate</th><th scope="col" className="text-right">Votes</th></tr></thead>
-            <tbody>{post.candidates.map((candidate) => (
-              <tr key={candidate.id} className="border-t border-slate-700">
-                <td className="break-words py-2 pr-2">{candidate.name}{candidate.branch ? <span className="block text-sm text-slate-300">{candidate.branch}</span> : null}</td>
-                <td className="py-2 text-right font-bold tabular-nums">{candidate.votes.toLocaleString()}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          {!post.candidates.length ? <p className="text-slate-300">No candidates.</p> : null}
-        </section>
-      ))}
+    <article className={styles.winnerCard}>
+      <h3 className={styles.positionTitle}>{post.name}</h3>
+      {leaders.length ? (
+        <div className={`${styles.winnerPeople} ${tied ? styles.tiedPeople : ''}`}>
+          {leaders.map((candidate) => (
+            <div className={styles.winnerPerson} key={candidate.id}>
+              <CandidatePhoto candidate={candidate} large />
+              <div className={styles.winnerBadge}>{tied ? 'TIE' : final ? 'WINNER' : 'LEADING'}</div>
+              <p className={styles.winnerName}>{candidate.name}</p>
+              {candidate.branch ? <p className={styles.winnerBranch}>{candidate.branch}</p> : null}
+              <p className={styles.winnerVotes}><Vote aria-hidden="true" /> <strong>{candidate.votes.toLocaleString()}</strong> <span>votes</span></p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className={styles.noWinner}>No votes recorded</div>
+      )}
+    </article>
+  );
+}
+
+const CandidateList = memo(function CandidateList({ posts }) {
+  return posts.map((post) => {
+    const total = post.candidates.reduce((sum, candidate) => sum + candidate.votes, 0);
+    return (
+      <section key={post.id} className={styles.resultGroup}>
+        <h3>{post.name}</h3>
+        <div className={styles.candidateGroup}>
+          {post.candidates.map((candidate) => {
+            const percentage = liveDisplayPercentage(candidate.votes, total);
+            return (
+              <div key={candidate.id} className={styles.candidateRow}>
+                <CandidatePhoto candidate={candidate} />
+                <div className={styles.candidateDetails}>
+                  <div className={styles.candidateLine}>
+                    <span className={styles.candidateName}>{candidate.name}</span>
+                    <span className={styles.candidateCount}>{candidate.votes.toLocaleString()} <span>{percentage}%</span></span>
+                  </div>
+                  {candidate.branch ? <p className={styles.candidateBranch}>{candidate.branch}</p> : null}
+                  <div className={styles.progressTrack} role="progressbar" aria-label={`${candidate.name} vote share`} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
+                    <div className={styles.progressFill} style={{ width: `${percentage}%` }} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {!post.candidates.length ? <p className={styles.emptyCandidates}>No candidates.</p> : null}
+        </div>
+      </section>
+    );
+  });
+});
+
+function AllCandidateResults({ posts }) {
+  const viewportRef = useRef(null);
+  const contentRef = useRef(null);
+  const pauseRef = useRef({ hover: false, focus: false });
+  const [loop, setLoop] = useState(false);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    if (!viewport || !content) return undefined;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let height = 0;
+    let looping = false;
+    let frame;
+    let last = 0;
+    let position = viewport.scrollTop;
+    const measure = () => {
+      height = content.getBoundingClientRect().height;
+      looping = height > viewport.clientHeight + 1 && !motion.matches;
+      setLoop(looping);
+      if (!looping && viewport.scrollTop > 0 && height <= viewport.clientHeight + 1) {
+        viewport.scrollTop = 0;
+      }
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(content);
+    motion.addEventListener('change', measure);
+    measure();
+    const scroll = (time) => {
+      if (!looping || pauseRef.current.hover || pauseRef.current.focus) {
+        position = viewport.scrollTop;
+        last = 0;
+      } else {
+        if (last) position = advanceLiveDisplayScroll(position, height, time - last);
+        last = time;
+        viewport.scrollTop = position;
+      }
+      frame = requestAnimationFrame(scroll);
+    };
+    frame = requestAnimationFrame(scroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      motion.removeEventListener('change', measure);
+    };
+  }, []);
+
+  return (
+    <aside
+      className={styles.resultsPanel}
+      aria-label="All candidate results"
+      onMouseEnter={() => { pauseRef.current.hover = true; }}
+      onMouseLeave={() => { pauseRef.current.hover = false; }}
+    >
+      <h2 className={styles.panelTitle}><Users aria-hidden="true" /> All Candidate Results</h2>
+      <div
+        ref={viewportRef}
+        className={styles.resultsViewport}
+        tabIndex={0}
+        aria-label="Candidate results, scroll for more"
+        onFocusCapture={() => { pauseRef.current.focus = true; }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) pauseRef.current.focus = false;
+        }}
+      >
+        <div ref={contentRef} className={styles.resultList}><CandidateList posts={posts} /></div>
+        {loop ? <div className={styles.resultList} aria-hidden="true"><CandidateList posts={posts} /></div> : null}
+      </div>
     </aside>
   );
 }
@@ -57,10 +168,7 @@ export default function LiveDisplay({ electionId }) {
   const [serverOffset, setServerOffset] = useState(0);
   const [fullscreenError, setFullscreenError] = useState('');
   const [showFinal, setShowFinal] = useState(false);
-  const [boardScale, setBoardScale] = useState(1);
   const [soundStatus, setSoundStatus] = useState('off');
-  const boardRef = useRef(null);
-  const boardContentRef = useRef(null);
   const audioRef = useRef(null);
   const endAtRef = useRef(null);
   const serverOffsetRef = useRef(0);
@@ -68,6 +176,8 @@ export default function LiveDisplay({ electionId }) {
   const acceptedRequestRef = useRef(0);
   const endTime = display?.electionEndAt ? new Date(display.electionEndAt).getTime() : NaN;
   const isLive = display?.status === 'live' && (!Number.isFinite(endTime) || !now || now + serverOffset < endTime);
+  const isFinal = Boolean(display?.finalResultsAvailable && (display.status === 'ended' || display.status === 'stopped'));
+  const showResults = isLive || (isFinal && (display.status === 'stopped' || showFinal));
 
   const load = useCallback(async () => {
     const requestNumber = ++requestRef.current;
@@ -80,7 +190,6 @@ export default function LiveDisplay({ electionId }) {
       });
       const data = await response.json();
       if (requestNumber <= acceptedRequestRef.current) return;
-      if ([401, 403, 404].includes(response.status)) setDisplay(null);
       if (!response.ok || !data.success) throw new Error(data.message || 'Unable to load the display.');
       if (typeof data.display?.electionName !== 'string' || !data.display.electionName.trim()) {
         throw new Error('The saved election name is missing.');
@@ -122,7 +231,6 @@ export default function LiveDisplay({ electionId }) {
       setSoundStatus('unavailable');
       return undefined;
     }
-
     let audio;
     try {
       audio = new Audio('/assets/audio.mp3');
@@ -132,18 +240,22 @@ export default function LiveDisplay({ electionId }) {
       setSoundStatus('unavailable');
       return undefined;
     }
-    const sound = startLiveDisplaySound(
-      audio,
-      () => endAtRef.current,
-      () => Date.now() + serverOffsetRef.current,
-      setSoundStatus
-    );
+    const sound = startLiveDisplaySound(audio, () => endAtRef.current, () => Date.now() + serverOffsetRef.current, setSoundStatus);
     audioRef.current = sound;
     return () => {
       audioRef.current = null;
       sound.stop();
     };
   }, [isLive]);
+
+  useEffect(() => {
+    if (display?.status !== 'ended') {
+      setShowFinal(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setShowFinal(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [display?.status]);
 
   async function enableSound() {
     try {
@@ -156,27 +268,6 @@ export default function LiveDisplay({ electionId }) {
     }
   }
 
-  useEffect(() => {
-    const board = boardRef.current;
-    const content = boardContentRef.current;
-    if (!board || !content) return undefined;
-    const resize = () => setBoardScale(Math.min(1, board.clientHeight / Math.max(1, content.scrollHeight)));
-    const observer = new ResizeObserver(resize);
-    observer.observe(board);
-    observer.observe(content);
-    resize();
-    return () => observer.disconnect();
-  }, [display?.posts, display?.status]);
-
-  useEffect(() => {
-    if (display?.status !== 'ended') {
-      setShowFinal(false);
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setShowFinal(true), 5000);
-    return () => window.clearTimeout(timer);
-  }, [display?.status]);
-
   async function enterFullscreen() {
     try {
       await document.documentElement.requestFullscreen();
@@ -187,80 +278,48 @@ export default function LiveDisplay({ electionId }) {
   }
 
   return (
-    <main className="flex h-screen flex-col overflow-hidden bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 p-4 text-white sm:p-6">
-      <header className="shrink-0">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 text-center">
-            {display ? <h1 className="break-words text-5xl font-black tracking-tight text-white sm:text-6xl">{display.electionName}</h1> : null}
-            {display?.branch ? <p className="mt-1 text-xl text-cyan-100">Branch: {display.branch}</p> : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {isLive ? (
-              <span className="flex items-center gap-2 rounded-full border border-red-500 bg-red-950/80 px-4 py-2 text-xl font-black tracking-widest text-red-400 shadow-[0_0_22px_rgba(239,68,68,0.8)]" aria-label="Election live">
-                <Radio aria-hidden="true" className="motion-safe:animate-pulse" /> LIVE
-              </span>
-            ) : null}
-            {isLive && soundStatus === 'blocked' ? (
-              <button type="button" onClick={enableSound} className="rounded-xl border border-cyan-400 px-4 py-2 text-lg font-semibold">Enable sound</button>
-            ) : null}
-            <button type="button" onClick={enterFullscreen} className="rounded-xl border border-cyan-400 px-4 py-2 text-lg font-semibold">Enter fullscreen</button>
+    <main className={styles.display}>
+      <header className={styles.header}>
+        <div className={styles.headerMark} aria-hidden="true"><Vote /></div>
+        <div className={styles.headerText}>
+          {display ? <h1>{display.electionName}</h1> : null}
+          {display?.cooperativeName ? <p>{display.cooperativeName}{display.branch ? ` · ${display.branch}` : ''}</p> : display?.branch ? <p>Branch: {display.branch}</p> : null}
+        </div>
+        <div className={styles.headerControls}>
+          {isLive ? <span className={`${styles.statusBadge} ${styles.liveBadge}`}><Radio aria-hidden="true" /> LIVE RESULTS</span> : isFinal ? <span className={`${styles.statusBadge} ${styles.finalBadge}`}>FINAL RESULTS</span> : null}
+          <div className={styles.buttons}>
+            {isLive && soundStatus === 'blocked' ? <button type="button" onClick={enableSound}>Enable sound</button> : null}
+            <button type="button" onClick={enterFullscreen}>Enter fullscreen <Maximize aria-hidden="true" /></button>
           </div>
         </div>
-        {isLive && soundStatus === 'unavailable' ? <p role="alert" className="mt-2 text-amber-200">Live display sound is unavailable on this device.</p> : null}
-        {fullscreenError ? <p role="alert" className="mt-2 text-amber-200">{fullscreenError}</p> : null}
-        {error ? <p role="alert" className="mt-2 rounded-lg bg-red-950 p-2 text-lg text-red-100">{error} Live information is unavailable; retrying.</p> : null}
-        {display && (display.status === 'live' || display.status === 'upcoming') ? (
-          <div className="my-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[
-              ['Registered', display.registered.toLocaleString()],
-              ['Votes cast', display.votesCast.toLocaleString()],
-              ['Turnout', `${display.turnout}%`],
-              ['Time remaining', now ? remaining(display.electionEndAt, now + serverOffset) : '—'],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-cyan-400/40 bg-slate-900/80 p-3 shadow-[0_0_20px_rgba(34,211,238,0.2)]">
-                <p className="text-base font-semibold uppercase tracking-wide text-cyan-200">{label}</p>
-                <p className="text-3xl font-black tabular-nums sm:text-4xl">{value}</p>
-              </div>
-            ))}
-          </div>
-        ) : !display && !error ? <p className="mt-6 text-2xl">Loading live election progress…</p> : null}
       </header>
-      {display?.status === 'stopped' ? (
-        display.finalResultsAvailable ? (
-          <div className="grid min-h-0 flex-1 grid-rows-2 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] lg:grid-rows-1">
-            <div className="flex flex-1 items-center justify-center text-center"><h2 className="text-6xl font-black text-red-400 sm:text-8xl">ELECTION STOPPED</h2></div>
-            <AllCandidateResults posts={display.posts} />
-          </div>
-        ) : <div className="flex flex-1 items-center justify-center text-center"><h2 className="text-6xl font-black text-red-400 sm:text-8xl">ELECTION STOPPED</h2></div>
-      ) : display?.status === 'ended' ? (
-        !showFinal ? <div className="flex flex-1 items-center justify-center text-center"><h2 className="text-6xl font-black text-cyan-200 sm:text-8xl">ELECTION ENDED</h2></div> :
-          <div className="grid min-h-0 flex-1 grid-rows-2 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] lg:grid-rows-1">
-          <div className="min-h-0 overflow-y-auto">
-            <h2 className="mb-4 text-4xl font-black text-cyan-200">{display.branch ? 'Final branch results' : 'Final results'}</h2>
-            <div className="grid gap-4 xl:grid-cols-2">
-              {display.posts.map((post) => {
-                const leaders = liveDisplayLeaders(post.candidates);
-                return <section key={post.id} className="rounded-xl border border-cyan-400/40 bg-slate-900 p-4">
-                  <h3 className="text-2xl font-bold">{post.name}</h3>
-                  <p className="mt-2 text-xl font-bold text-cyan-200">{leaders.length > 1 ? 'TIE' : leaders.length ? 'WINNER' : 'No votes cast'}</p>
-                  {leaders.map((candidate) => <p key={candidate.id} className="text-xl">{candidate.name} · {candidate.branch || 'Branch not listed'} · {candidate.votes.toLocaleString()} votes</p>)}
-                </section>;
-              })}
+      {isLive && soundStatus === 'unavailable' ? <p role="alert" className={styles.notice}>Live display sound is unavailable on this device.</p> : null}
+      {isFinal && display.status === 'stopped' ? <p className={styles.closedNotice}>Election stopped before its scheduled end.</p> : null}
+      {fullscreenError ? <p role="alert" className={styles.notice}>{fullscreenError}</p> : null}
+      {error ? <p role="alert" className={styles.notice}>{error} Live information is unavailable; retrying.</p> : null}
+      {showResults ? (
+        <div className={styles.resultsLayout}>
+          <section className={styles.winnersSection} aria-label={isFinal ? 'Winners' : 'Leading candidates'}>
+            <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> {isFinal ? 'Winners' : 'Leading candidates'} <span /></h2>
+            <div className={styles.winnerGrid} style={{ '--columns': Math.min(3, Math.max(1, display.posts.length)), '--rows': Math.min(2, Math.ceil(display.posts.length / 3) || 1) }}>
+              {display.posts.map((post) => <WinnerCard key={post.id} post={post} final={isFinal} />)}
+              {!display.posts.length ? <p className={styles.emptyWinners}>No positions configured.</p> : null}
             </div>
-          </div>
+          </section>
           <AllCandidateResults posts={display.posts} />
-          </div>
-      ) : display?.status === 'upcoming' ? (
-        <div className="flex flex-1 items-center justify-center text-center text-5xl font-black">ELECTION NOT STARTED</div>
+        </div>
       ) : display ? (
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-cyan-400/40 bg-slate-900/70 p-3">
-        <h2 className="mb-2 text-xl font-bold text-cyan-200">Live scoreboard</h2>
-        <div ref={boardRef} className="min-h-0 flex-1 overflow-hidden">
-        <div ref={boardContentRef} className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-2 text-sm" style={{ transform: `scale(${boardScale})`, transformOrigin: 'top left' }}>
-          {display.posts.map((post) => <div key={post.id}><h3 className="mb-2 font-bold text-cyan-100">{post.name}</h3><div className="space-y-1">{post.candidates.map((candidate) => <LiveBoardCandidate key={candidate.id} candidate={candidate} />)}</div></div>)}
+        <div className={styles.stateMessage}>
+          {display.status === 'upcoming' ? 'ELECTION NOT STARTED' : display.status === 'stopped' ? 'ELECTION STOPPED' : 'ELECTION ENDED'}
         </div>
-        </div>
-      </section>
+      ) : !error ? <div className={styles.stateMessage}>Loading live election progress…</div> : null}
+      {display && (isLive || display.status === 'upcoming') ? (
+        <footer className={styles.footer}>
+          <span>Registered <strong>{display.registered.toLocaleString()}</strong></span>
+          <span>Votes cast <strong>{display.votesCast.toLocaleString()}</strong></span>
+          <span>Turnout <strong>{display.turnout}%</strong></span>
+          <span>Time remaining <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
+        </footer>
       ) : null}
     </main>
   );

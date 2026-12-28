@@ -59,7 +59,7 @@ export async function GET(request, { params }) {
       return NextResponse.json({ success: false, message: 'Invalid display link.' }, { status: 403 });
     }
     await connect();
-    const election = await Election.findById(id).select('electionName electionDate electionStartAt electionEndAt status lifecycleStatus openedAt closedAt votingStatus paymentStatus packageSnapshot posts voters.branch voters.votedPosts voters.abstainedPosts');
+    const election = await Election.findById(id).select('electionName cooperativeName electionDate electionStartAt electionEndAt status lifecycleStatus openedAt closedAt votingStatus paymentStatus packageSnapshot posts voters.branch voters.votedPosts voters.abstainedPosts');
     if (!election) return NextResponse.json({ success: false, message: 'Election not found.' }, { status: 404 });
     if (election.status !== 'activated' || (election.packageSnapshot?.packageId && election.paymentStatus !== 'paid')) {
       return NextResponse.json({ success: false, message: 'This display is not available.' }, { status: 403 });

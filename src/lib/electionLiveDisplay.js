@@ -15,6 +15,15 @@ export function liveDisplayLeaders(candidates) {
   return highest ? candidates.filter((candidate) => candidate.votes === highest) : [];
 }
 
+export function liveDisplayPercentage(votes, total) {
+  return total > 0 ? Number((votes * 100 / total).toFixed(2)) : 0;
+}
+
+export function advanceLiveDisplayScroll(position, height, elapsedMs) {
+  if (height <= 0) return 0;
+  return (position + Math.min(elapsedMs, 50) * 0.025) % height;
+}
+
 export function liveDisplayScope(user, election) {
   if (isPlatformOwner(user)) return { branch: null };
   if (
@@ -55,6 +64,7 @@ export function buildLiveDisplay(election, groupedVotes, branch) {
   const status = liveDisplayStatus(election);
   return {
     electionName: election.electionName,
+    cooperativeName: election.cooperativeName || '',
     status,
     serverTime: new Date().toISOString(),
     finalResultsAvailable: Boolean(election.closedAt || election.lifecycleStatus === 'completed' || status === 'ended'),

@@ -30,8 +30,11 @@ unchanged.
 The big-screen display shows the election name, a red LIVE indicator and the
 provided audio notification every minute while voting is open. If the browser
 blocks audio, select Enable sound on the display.
-Once voting closes, a separate results section lists every candidate and vote
-count; branch links remain scoped to their branch.
+Leading candidates are identified during voting; winner labels appear only
+after results are final. The candidate panel shows each position's vote shares
+and scrolls automatically when needed; hover or focus it to pause. Reduced-motion
+preferences disable automatic scrolling. Branch links remain scoped to their
+branch.
 
 New results PDFs show the recorded opening and closing times in EAT. Existing
 PDF versions remain unchanged; generate a new version to include these times.
