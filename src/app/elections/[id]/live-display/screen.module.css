@@ -265,13 +265,19 @@
   flex: none;
   flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
   gap: 8px clamp(18px, 3vw, 60px);
-  padding-top: 8px;
-  border-top: 2px solid #dbab35;
+  padding: 8px 12px;
+  border-top: 3px solid #dbab35;
   color: #c6e2ff;
+  background: linear-gradient(90deg, #031638, #06307a 50%, #031638);
   font-size: clamp(12px, 1vw, 19px);
 }
 .footer strong { margin-left: 5px; color: #fff; font-variant-numeric: tabular-nums; }
+.progressLabel { display: inline-flex; align-items: center; gap: 8px; color: #fff; font-size: clamp(14px, 1.3vw, 24px); font-weight: 900; }
+.progressLabel svg { width: 1.4em; height: 1.4em; color: #ffd344; }
+.countdown { font-size: clamp(14px, 1.3vw, 24px); font-weight: 800; color: #fff; }
+.countdown strong { color: #ffd344; font-size: 1.5em; }
 
 @media (max-width: 850px) {
   .display { height: auto; min-height: 100dvh; overflow: visible; }

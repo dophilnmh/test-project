@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Maximize, Radio, Trophy, Users, Vote } from 'lucide-react';
+import { Clock, Maximize, Radio, Trophy, Users, Vote } from 'lucide-react';
 import { advanceLiveDisplayScroll, liveDisplayLeaders, liveDisplayPercentage } from '@/lib/electionLiveDisplay';
 import { startLiveDisplaySound } from '@/lib/electionLiveDisplaySound';
 import styles from './screen.module.css';
@@ -300,7 +300,7 @@ export default function LiveDisplay({ electionId }) {
       {showResults ? (
         <div className={styles.resultsLayout}>
           <section className={styles.winnersSection} aria-label={isFinal ? 'Winners' : 'Leading candidates'}>
-            <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> {isFinal ? 'Winners' : 'Leading candidates'} <span /></h2>
+            <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> {isFinal ? 'Winners' : 'Current Leaders'} <span /></h2>
             <div className={styles.winnerGrid} style={{ '--columns': Math.min(3, Math.max(1, display.posts.length)), '--rows': Math.min(2, Math.ceil(display.posts.length / 3) || 1) }}>
               {display.posts.map((post) => <WinnerCard key={post.id} post={post} final={isFinal} />)}
               {!display.posts.length ? <p className={styles.emptyWinners}>No positions configured.</p> : null}
@@ -315,10 +315,11 @@ export default function LiveDisplay({ electionId }) {
       ) : !error ? <div className={styles.stateMessage}>Loading live election progress…</div> : null}
       {display && (isLive || display.status === 'upcoming') ? (
         <footer className={styles.footer}>
+          <span className={styles.progressLabel}><Clock aria-hidden="true" /> {isLive ? 'ELECTION IN PROGRESS…' : 'ELECTION NOT STARTED'}</span>
           <span>Registered <strong>{display.registered.toLocaleString()}</strong></span>
           <span>Votes cast <strong>{display.votesCast.toLocaleString()}</strong></span>
           <span>Turnout <strong>{display.turnout}%</strong></span>
-          <span>Time remaining <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
+          <span className={styles.countdown}>Time Remaining: <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
         </footer>
       ) : null}
     </main>
