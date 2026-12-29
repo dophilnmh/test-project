@@ -1,7 +1,8 @@
 'use client';
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Clock, Maximize, Radio, Trophy, Users, Vote } from 'lucide-react';
+import { Clock, Info, Maximize, Percent, Radio, Trophy, Users, Vote } from 'lucide-react';
+import { SYSTEM_BRAND } from '@/lib/systemBrand';
 import { advanceLiveDisplayScroll, liveDisplayLeaders, liveDisplayPercentage } from '@/lib/electionLiveDisplay';
 import { startLiveDisplaySound } from '@/lib/electionLiveDisplaySound';
 import styles from './screen.module.css';
@@ -45,7 +46,97 @@ function WinnerCard({ post, final }) {
   );
 }
 
-const CandidateList = memo(function CandidateList({ posts }) {
+function VotingScene() {
+  const crowd = Array.from({ length: 27 }, (_, i) => ({
+    x: 10 + i * 38,
+    h: 44 + ((i * 37) % 5) * 9,
+    arm: i % 3 === 0,
+  }));
+  const windows = Array.from({ length: 5 }, (_, row) => Array.from({ length: 9 }, (_, col) => ({ row, col })));
+  return (
+    <svg className={styles.scene} viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="sceneGlow" cx="50%" cy="38%" r="65%">
+          <stop offset="0" stopColor="#1b7cf0" />
+          <stop offset=".5" stopColor="#0a4fb8" />
+          <stop offset="1" stopColor="#041a4a" />
+        </radialGradient>
+        <linearGradient id="boxFront" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="1" stopColor="#b9cdea" />
+        </linearGradient>
+        <linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#8a5232" />
+          <stop offset="1" stopColor="#5b311a" />
+        </linearGradient>
+        <linearGradient id="fadeBottom" x1="0" y1="0" x2="0" y2="1">
+          <stop offset=".55" stopColor="#031a4a" stopOpacity="0" />
+          <stop offset="1" stopColor="#031a4a" stopOpacity=".85" />
+        </linearGradient>
+      </defs>
+      <rect width="1000" height="560" fill="url(#sceneGlow)" />
+      <g opacity=".26" fill="#cfe4ff">
+        <rect x="640" y="140" width="330" height="330" />
+        <rect x="600" y="230" width="60" height="240" />
+        <rect x="610" y="120" width="360" height="26" />
+        {windows.flatMap((row) => row.map(({ row: r, col }) => (
+          <rect key={`${r}-${col}`} x={660 + col * 34} y={170 + r * 58} width="20" height="32" fill="#0a3a86" />
+        )))}
+      </g>
+      <g opacity=".5" fill="none" strokeLinecap="round">
+        <path d="M-20 150 C150 40 330 10 560 20" stroke="#ffd344" strokeWidth="16" />
+        <path d="M-20 178 C150 76 330 44 520 50" stroke="#ffffff" strokeWidth="6" />
+        <path d="M-20 470 C120 520 300 560 470 560" stroke="#ffd344" strokeWidth="18" />
+        <path d="M-20 440 C120 490 280 530 420 540" stroke="#ffffff" strokeWidth="6" />
+      </g>
+      <g fill="#0b3d8f" opacity=".85">
+        {crowd.map((p) => (
+          <g key={p.x}>
+            <circle cx={p.x + 16} cy={548 - p.h - 14} r="13" />
+            <rect x={p.x} y={548 - p.h} width="32" height={p.h + 30} rx="14" />
+            {p.arm ? <rect x={p.x + 4} y={548 - p.h - 44} width="8" height="50" rx="4" transform={`rotate(-14 ${p.x + 8} ${548 - p.h})`} /> : null}
+          </g>
+        ))}
+      </g>
+      <rect width="1000" height="560" fill="url(#fadeBottom)" />
+      <g>
+        <ellipse cx="180" cy="540" rx="200" ry="14" fill="#02112f" opacity=".55" />
+        <polygon points="10,420 330,420 372,385 50,385" fill="#eaf2ff" />
+        <polygon points="105,404 250,404 270,394 125,394" fill="#12356e" />
+        <rect x="10" y="420" width="320" height="120" fill="url(#boxFront)" />
+        <polygon points="330,420 372,385 372,505 330,540" fill="#9fb8dc" />
+        <rect x="10" y="420" width="320" height="7" fill="#d3e2f7" />
+      </g>
+      <g transform="rotate(-12 190 402)">
+        <rect x="150" y="272" width="80" height="132" rx="4" fill="#ffffff" stroke="#c9d8ee" strokeWidth="2" />
+        <path d="M172 330 l10 10 l20 -22" fill="none" stroke="#12356e" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+      <g transform="translate(-22 -6)">
+        <path d="M-10 175 L118 225 L92 305 L-10 262 Z" fill="#101a33" />
+        <path d="M112 222 L140 234 L112 312 L86 300 Z" fill="#f4f7ff" />
+        <path d="M128 240 C160 232 196 246 212 276 C220 292 214 304 204 302 C194 300 192 290 182 282 C186 300 184 318 170 322 C150 326 120 296 116 290 Z" fill="url(#skin)" />
+        <path d="M204 296 C214 292 222 304 214 312 L200 322 C192 322 190 312 196 306 Z" fill="#6a3b20" />
+      </g>
+    </svg>
+  );
+}
+
+function AwaitingVote() {
+  return (
+    <section className={styles.awaiting} aria-label="Voting is live, awaiting the first vote">
+      <VotingScene />
+      <div className={styles.awaitingContent}>
+        <div className={styles.awaitingBox} aria-hidden="true">
+          <Vote />
+        </div>
+        <div className={styles.awaitingLive}><Radio aria-hidden="true" /> VOTING IS NOW LIVE</div>
+        <p className={styles.awaitingText}>Awaiting the first vote…</p>
+      </div>
+    </section>
+  );
+}
+
+const CandidateList = memo(function CandidateList({ posts, awaiting = false }) {
   return posts.map((post) => {
     const total = post.candidates.reduce((sum, candidate) => sum + candidate.votes, 0);
     return (
@@ -54,6 +145,18 @@ const CandidateList = memo(function CandidateList({ posts }) {
         <div className={styles.candidateGroup}>
           {post.candidates.map((candidate) => {
             const percentage = liveDisplayPercentage(candidate.votes, total);
+            if (awaiting) {
+              return (
+                <div key={candidate.id} className={styles.candidateRow}>
+                  <CandidatePhoto candidate={candidate} />
+                  <div className={styles.candidateDetails}>
+                    <span className={styles.candidateName}>{candidate.name}</span>
+                    {candidate.branch ? <p className={styles.candidateBranch}>{candidate.branch}</p> : null}
+                  </div>
+                  <span className={styles.zeroVotes}>0 votes <strong>0.00%</strong></span>
+                </div>
+              );
+            }
             return (
               <div key={candidate.id} className={styles.candidateRow}>
                 <CandidatePhoto candidate={candidate} />
@@ -77,7 +180,7 @@ const CandidateList = memo(function CandidateList({ posts }) {
   });
 });
 
-function AllCandidateResults({ posts }) {
+function AllCandidateResults({ posts, awaiting }) {
   const viewportRef = useRef(null);
   const contentRef = useRef(null);
   const pauseRef = useRef({ hover: false, focus: false });
@@ -143,8 +246,8 @@ function AllCandidateResults({ posts }) {
           if (!event.currentTarget.contains(event.relatedTarget)) pauseRef.current.focus = false;
         }}
       >
-        <div ref={contentRef} className={styles.resultList}><CandidateList posts={posts} /></div>
-        {loop ? <div className={styles.resultList} aria-hidden="true"><CandidateList posts={posts} /></div> : null}
+        <div ref={contentRef} className={styles.resultList}>        <CandidateList posts={posts} awaiting={awaiting} /></div>
+                {loop ? <div className={styles.resultList} aria-hidden="true"><CandidateList posts={posts} awaiting={awaiting} /></div> : null}
       </div>
     </aside>
   );
@@ -177,6 +280,7 @@ export default function LiveDisplay({ electionId }) {
   const endTime = display?.electionEndAt ? new Date(display.electionEndAt).getTime() : NaN;
   const isLive = display?.status === 'live' && (!Number.isFinite(endTime) || !now || now + serverOffset < endTime);
   const isFinal = Boolean(display?.finalResultsAvailable && (display.status === 'ended' || display.status === 'stopped'));
+  const awaitingFirstVote = isLive && display.votesCast === 0;
   const showResults = isLive || (isFinal && (display.status === 'stopped' || showFinal));
 
   const load = useCallback(async () => {
@@ -280,13 +384,19 @@ export default function LiveDisplay({ electionId }) {
   return (
     <main className={styles.display}>
       <header className={styles.header}>
-        <div className={styles.headerMark} aria-hidden="true"><Vote /></div>
+        <div className={styles.brand}>
+          <img src={SYSTEM_BRAND.logoUrl} alt="" className={styles.brandLogo} />
+          <div>
+            <p className={styles.brandName}>{SYSTEM_BRAND.name}</p>
+            {SYSTEM_BRAND.tagline ? <p className={styles.brandTagline}>{SYSTEM_BRAND.tagline}</p> : null}
+          </div>
+        </div>
         <div className={styles.headerText}>
           {display ? <h1>{display.electionName}</h1> : null}
           {display?.cooperativeName ? <p>{display.cooperativeName}{display.branch ? ` · ${display.branch}` : ''}</p> : display?.branch ? <p>Branch: {display.branch}</p> : null}
         </div>
         <div className={styles.headerControls}>
-          {isLive ? <span className={`${styles.statusBadge} ${styles.liveBadge}`}><Radio aria-hidden="true" /> LIVE RESULTS</span> : isFinal ? <span className={`${styles.statusBadge} ${styles.finalBadge}`}>FINAL RESULTS</span> : null}
+          {isLive ? <span className={`${styles.statusBadge} ${styles.liveBadge}`}>{awaitingFirstVote ? <i className={styles.liveDot} aria-hidden="true" /> : <Radio aria-hidden="true" />} {awaitingFirstVote ? 'LIVE' : 'LIVE RESULTS'}</span> : isFinal ? <span className={`${styles.statusBadge} ${styles.finalBadge}`}>FINAL RESULTS</span> : null}
           <div className={styles.buttons}>
             {isLive && soundStatus === 'blocked' ? <button type="button" onClick={enableSound}>Enable sound</button> : null}
             <button type="button" onClick={enterFullscreen}>Enter fullscreen <Maximize aria-hidden="true" /></button>
@@ -299,6 +409,7 @@ export default function LiveDisplay({ electionId }) {
       {error ? <p role="alert" className={styles.notice}>{error} Live information is unavailable; retrying.</p> : null}
       {showResults ? (
         <div className={styles.resultsLayout}>
+          {awaitingFirstVote ? <AwaitingVote /> : (
           <section className={styles.winnersSection} aria-label={isFinal ? 'Winners' : 'Leading candidates'}>
             <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> {isFinal ? 'Winners' : 'Current Leaders'} <span /></h2>
             <div className={styles.winnerGrid} style={{ '--columns': Math.min(3, Math.max(1, display.posts.length)), '--rows': Math.min(2, Math.ceil(display.posts.length / 3) || 1) }}>
@@ -306,7 +417,8 @@ export default function LiveDisplay({ electionId }) {
               {!display.posts.length ? <p className={styles.emptyWinners}>No positions configured.</p> : null}
             </div>
           </section>
-          <AllCandidateResults posts={display.posts} />
+          )}
+          <AllCandidateResults posts={display.posts} awaiting={awaitingFirstVote} />
         </div>
       ) : display ? (
         <div className={styles.stateMessage}>
@@ -315,11 +427,11 @@ export default function LiveDisplay({ electionId }) {
       ) : !error ? <div className={styles.stateMessage}>Loading live election progress…</div> : null}
       {display && (isLive || display.status === 'upcoming') ? (
         <footer className={styles.footer}>
-          <span className={styles.progressLabel}><Clock aria-hidden="true" /> {isLive ? 'ELECTION IN PROGRESS…' : 'ELECTION NOT STARTED'}</span>
-          <span>Registered <strong>{display.registered.toLocaleString()}</strong></span>
-          <span>Votes cast <strong>{display.votesCast.toLocaleString()}</strong></span>
-          <span>Turnout <strong>{display.turnout}%</strong></span>
-          <span className={styles.countdown}>Time Remaining: <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
+          <span className={styles.progressLabel}><Info aria-hidden="true" /> {isLive ? (awaitingFirstVote ? 'Election Ongoing…' : 'ELECTION IN PROGRESS…') : 'ELECTION NOT STARTED'}</span>
+          <span className={styles.stat}><Users aria-hidden="true" /> Registered <strong>{display.registered.toLocaleString()}</strong></span>
+          <span className={styles.stat}><Vote aria-hidden="true" /> Votes Cast <strong>{display.votesCast.toLocaleString()}</strong></span>
+          <span className={styles.stat}><Percent aria-hidden="true" /> Turnout <strong>{display.turnout}%</strong></span>
+          <span className={styles.countdown}><Clock aria-hidden="true" /> Time Remaining: <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
         </footer>
       ) : null}
     </main>
