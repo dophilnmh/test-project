@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { advanceLiveDisplayScroll, buildLiveDisplay, liveDisplayLeaders, liveDisplayPercentage, liveDisplayScope, liveDisplayStatus } from './electionLiveDisplay.js';
+import { advanceLiveDisplayScroll, buildLiveDisplay, liveDisplayLeaders, liveDisplayPercentage, liveDisplayRanks, liveDisplayScope, liveDisplayStatus } from './electionLiveDisplay.js';
 
 it('identifies winners and ties without declaring a winner when no votes were cast', () => {
   const candidates = [
@@ -60,6 +60,11 @@ it('orders candidates by votes and uses branch-scoped voter turnout', () => {
   assert.equal(display.votesCast, 4);
   assert.deepEqual(display.posts[0].candidates.map(({ name, votes }) => [name, votes]), [['B', 3], ['A', 1], ['C', 0]]);
   assert.equal(display.finalResultsAvailable, false);
+});
+
+it('ranks sorted candidates, sharing a rank between ties', () => {
+  assert.deepEqual(liveDisplayRanks([{ votes: 5 }, { votes: 5 }, { votes: 2 }, { votes: 0 }]), [1, 1, 3, 4]);
+  assert.deepEqual(liveDisplayRanks([]), []);
 });
 
 it('calculates candidate shares using votes for their position', () => {

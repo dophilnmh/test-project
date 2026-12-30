@@ -5,6 +5,8 @@ import { auth } from '@/app/auth';
 import connect from '@/app/utils/db';
 import Election from '@/app/models/Election';
 import ElectionVote from '@/app/models/ElectionVote';
+import ElectionAuditLog from '@/app/models/ElectionAuditLog';
+import { normalizeEmail } from '@/lib/elections';
 import { buildLiveDisplay, liveDisplayScope } from '@/lib/electionLiveDisplay';
 import { syncElectionSchedule } from '@/lib/electionSchedule';
 
@@ -40,6 +42,38 @@ export async function POST(_, { params }) {
   }
 }
 
+// The venue is display-only, so it can be set or corrected at any election stage.
+export async function PATCH(request, { params }) {
+  try {
+    const session = await auth();
+    if (!session?.user) return NextResponse.json({ success: false, message: 'Authentication required.' }, { status: 401 });
+    const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) return NextResponse.json({ success: false, message: 'Invalid election ID.' }, { status: 400 });
+    const body = await request.json().catch(() => null);
+    const venue = typeof body?.venue === 'string' ? body.venue.trim() : null;
+    if (venue === null || venue.length > 120) {
+      return NextResponse.json({ success: false, message: 'Enter a venue of up to 120 characters.' }, { status: 400 });
+    }
+    await connect();
+    const election = await Election.findById(id).select('_id electionSuperAdminId electionSuperAdminEmail');
+    if (!election) return NextResponse.json({ success: false, message: 'Election not found.' }, { status: 404 });
+    const scope = liveDisplayScope(session.user, election);
+    if (!scope || scope.branch) return NextResponse.json({ success: false, message: 'You cannot change the venue of this election.' }, { status: 403 });
+    await Election.updateOne({ _id: election._id }, { $set: { venue } });
+    await ElectionAuditLog.create({
+      electionId: election._id,
+      actorId: String(session.user.id || ''),
+      actorEmail: normalizeEmail(session.user.email),
+      actorRole: String(session.user.role || ''),
+      action: 'election_venue_updated',
+      details: venue ? `Election venue set to "${venue}".` : 'Election venue cleared.',
+    });
+    return NextResponse.json({ success: true, venue });
+  } catch (error) {
+    return NextResponse.json({ success: false, message: error.message || 'Unable to save the venue.' }, { status: 500 });
+  }
+}
+
 export async function GET(request, { params }) {
   try {
     const { id } = await params;
@@ -59,7 +93,7 @@ export async function GET(request, { params }) {
       return NextResponse.json({ success: false, message: 'Invalid display link.' }, { status: 403 });
     }
     await connect();
-    const election = await Election.findById(id).select('electionName cooperativeName electionDate electionStartAt electionEndAt status lifecycleStatus openedAt closedAt votingStatus paymentStatus packageSnapshot posts voters.branch voters.votedPosts voters.abstainedPosts');
+    const election = await Election.findById(id).select('electionName cooperativeName venue electionDate electionStartAt electionEndAt status lifecycleStatus openedAt closedAt votingStatus paymentStatus packageSnapshot posts voters.branch voters.votedPosts voters.abstainedPosts');
     if (!election) return NextResponse.json({ success: false, message: 'Election not found.' }, { status: 404 });
     if (election.status !== 'activated' || (election.packageSnapshot?.packageId && election.paymentStatus !== 'paid')) {
       return NextResponse.json({ success: false, message: 'This display is not available.' }, { status: 403 });

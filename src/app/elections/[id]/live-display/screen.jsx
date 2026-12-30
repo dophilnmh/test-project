@@ -5,6 +5,7 @@ import { Clock, Info, Maximize, Percent, Radio, Trophy, Users, Vote } from 'luci
 import { SYSTEM_BRAND } from '@/lib/systemBrand';
 import { advanceLiveDisplayScroll, liveDisplayLeaders, liveDisplayPercentage } from '@/lib/electionLiveDisplay';
 import { startLiveDisplaySound } from '@/lib/electionLiveDisplaySound';
+import { Leaderboard, StatisticsBar } from './leaderboard';
 import styles from './screen.module.css';
 
 function CandidatePhoto({ candidate, large = false }) {
@@ -21,7 +22,7 @@ function CandidatePhoto({ candidate, large = false }) {
   );
 }
 
-function WinnerCard({ post, final }) {
+function WinnerCard({ post }) {
   const leaders = liveDisplayLeaders(post.candidates);
   const tied = leaders.length > 1;
   return (
@@ -32,7 +33,7 @@ function WinnerCard({ post, final }) {
           {leaders.map((candidate) => (
             <div className={styles.winnerPerson} key={candidate.id}>
               <CandidatePhoto candidate={candidate} large />
-              <div className={styles.winnerBadge}>{tied ? 'TIE' : final ? 'WINNER' : 'LEADING'}</div>
+              <div className={styles.winnerBadge}>{tied ? 'TIE' : 'WINNER'}</div>
               <p className={styles.winnerName}>{candidate.name}</p>
               {candidate.branch ? <p className={styles.winnerBranch}>{candidate.branch}</p> : null}
               <p className={styles.winnerVotes}><Vote aria-hidden="true" /> <strong>{candidate.votes.toLocaleString()}</strong> <span>votes</span></p>
@@ -282,6 +283,8 @@ export default function LiveDisplay({ electionId }) {
   const isFinal = Boolean(display?.finalResultsAvailable && (display.status === 'ended' || display.status === 'stopped'));
   const awaitingFirstVote = isLive && display.votesCast === 0;
   const showResults = isLive || (isFinal && (display.status === 'stopped' || showFinal));
+  const showLeaderboard = isLive && !awaitingFirstVote;
+  const timeRemaining = now ? remaining(display?.electionEndAt, now + serverOffset) : '—';
 
   const load = useCallback(async () => {
     const requestNumber = ++requestRef.current;
@@ -409,11 +412,11 @@ export default function LiveDisplay({ electionId }) {
       {error ? <p role="alert" className={styles.notice}>{error} Live information is unavailable; retrying.</p> : null}
       {showResults ? (
         <div className={styles.resultsLayout}>
-          {awaitingFirstVote ? <AwaitingVote /> : (
-          <section className={styles.winnersSection} aria-label={isFinal ? 'Winners' : 'Leading candidates'}>
-            <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> {isFinal ? 'Winners' : 'Current Leaders'} <span /></h2>
+          {awaitingFirstVote ? <AwaitingVote /> : showLeaderboard ? <Leaderboard posts={display.posts} /> : (
+          <section className={styles.winnersSection} aria-label="Winners">
+            <h2 className={styles.winnersTitle}><Trophy aria-hidden="true" /> Winners <span /></h2>
             <div className={styles.winnerGrid} style={{ '--columns': Math.min(3, Math.max(1, display.posts.length)), '--rows': Math.min(2, Math.ceil(display.posts.length / 3) || 1) }}>
-              {display.posts.map((post) => <WinnerCard key={post.id} post={post} final={isFinal} />)}
+              {display.posts.map((post) => <WinnerCard key={post.id} post={post} />)}
               {!display.posts.length ? <p className={styles.emptyWinners}>No positions configured.</p> : null}
             </div>
           </section>
@@ -425,13 +428,15 @@ export default function LiveDisplay({ electionId }) {
           {display.status === 'upcoming' ? 'ELECTION NOT STARTED' : display.status === 'stopped' ? 'ELECTION STOPPED' : 'ELECTION ENDED'}
         </div>
       ) : !error ? <div className={styles.stateMessage}>Loading live election progress…</div> : null}
-      {display && (isLive || display.status === 'upcoming') ? (
+      {showLeaderboard ? (
+        <StatisticsBar display={display} timeRemaining={timeRemaining} />
+      ) : display && (isLive || display.status === 'upcoming') ? (
         <footer className={styles.footer}>
           <span className={styles.progressLabel}><Info aria-hidden="true" /> {isLive ? (awaitingFirstVote ? 'Election Ongoing…' : 'ELECTION IN PROGRESS…') : 'ELECTION NOT STARTED'}</span>
           <span className={styles.stat}><Users aria-hidden="true" /> Registered <strong>{display.registered.toLocaleString()}</strong></span>
           <span className={styles.stat}><Vote aria-hidden="true" /> Votes Cast <strong>{display.votesCast.toLocaleString()}</strong></span>
           <span className={styles.stat}><Percent aria-hidden="true" /> Turnout <strong>{display.turnout}%</strong></span>
-          <span className={styles.countdown}><Clock aria-hidden="true" /> Time Remaining: <strong>{now ? remaining(display.electionEndAt, now + serverOffset) : '—'}</strong></span>
+          <span className={styles.countdown}><Clock aria-hidden="true" /> Time Remaining: <strong>{timeRemaining}</strong></span>
         </footer>
       ) : null}
     </main>

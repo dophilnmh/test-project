@@ -15,6 +15,15 @@ export function liveDisplayLeaders(candidates) {
   return highest ? candidates.filter((candidate) => candidate.votes === highest) : [];
 }
 
+// Expects candidates sorted by votes. Tied candidates share a rank (1, 1, 3).
+export function liveDisplayRanks(candidates) {
+  let rank = 0;
+  return candidates.map((candidate, index) => {
+    if (!index || candidate.votes !== candidates[index - 1].votes) rank = index + 1;
+    return rank;
+  });
+}
+
 export function liveDisplayPercentage(votes, total) {
   return total > 0 ? Number((votes * 100 / total).toFixed(2)) : 0;
 }
@@ -65,6 +74,7 @@ export function buildLiveDisplay(election, groupedVotes, branch) {
   return {
     electionName: election.electionName,
     cooperativeName: election.cooperativeName || '',
+    venue: election.venue || '',
     status,
     serverTime: new Date().toISOString(),
     finalResultsAvailable: Boolean(election.closedAt || election.lifecycleStatus === 'completed' || status === 'ended'),
