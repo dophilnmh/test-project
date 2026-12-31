@@ -30,11 +30,16 @@ unchanged.
 The big-screen display shows the election name, a red LIVE indicator and the
 provided audio notification every minute while voting is open. If the browser
 blocks audio, select Enable sound on the display.
-Leading candidates are identified during voting; winner labels appear only
-after results are final. The candidate panel shows each position's vote shares
-and scrolls automatically when needed; hover or focus it to pause. Reduced-motion
-preferences disable automatic scrolling. Branch links remain scoped to their
-branch.
+Leading candidates are identified during voting. Once the election is closed,
+the display automatically switches to final ranked results for every configured
+position, including tied leaders. The final statistics count candidate votes
+across positions; turnout is the percentage of registered voters who submitted
+a vote or abstention, so it is not calculated from the candidate-vote total.
+All configured positions fit across the live and final leaderboards without
+horizontal paging. Long final candidate lists scroll automatically; hover or
+focus a list to pause. Candidate lists can also be scrolled vertically.
+Reduced-motion preferences disable automatic vertical scrolling. Branch links
+remain scoped to their branch.
 
 New results PDFs show the recorded opening and closing times in EAT. Existing
 PDF versions remain unchanged; generate a new version to include these times.

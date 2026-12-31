@@ -3,22 +3,16 @@
   display: grid;
   min-height: 0;
   flex: 1;
-  grid-auto-flow: column;
-  grid-auto-columns: calc((100% - (var(--visible) - 1) * var(--gap)) / var(--visible));
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--gap);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
-  scrollbar-color: #b98a24 #082653;
+  gap: min(8px, 10% / var(--columns));
 }
 .column {
+  container: position / inline-size;
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  scroll-snap-align: start;
   border: 1px solid #1c4f9c;
   border-radius: 8px;
   background: linear-gradient(180deg, #08245a, #041433);
@@ -45,6 +39,9 @@
 
 .list { container-type: size; min-height: 0; flex: 1; margin: 0; padding: 5px; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: #3a97df #082653; }
 .list:focus-visible { outline: 3px solid #ffe182; outline-offset: -3px; }
+.finalList .row { height: auto; min-height: clamp(44px, 5vh, 68px); }
+.finalList .photo, .finalList .logo { height: clamp(30px, 3.2vh, 42px); }
+.finalList .name { display: block; overflow: visible; }
 .row {
   position: relative;
   display: flex;
@@ -92,7 +89,27 @@
 .votes { flex: none; font-size: clamp(16px, 1.15vw, 24px); font-weight: 900; font-variant-numeric: tabular-nums; }
 .crown { position: absolute; top: -4px; right: 3px; width: 15px; height: 15px; color: #ffe682; fill: #ffc62e; }
 .empty { padding: 8px; color: #d4e5ff; }
-.pageHint { flex: none; color: #bcd9ff; font-size: clamp(11px, .75vw, 14px); text-align: right; }
+
+@container position (max-width: 180px) {
+  .heading { gap: 2px; min-height: 48px; margin: 0 2px; font-size: clamp(9px, 10cqw, 16px); }
+  .heading svg { width: 1em; height: 1em; }
+  .list { padding: 2px; }
+  .row, .finalList .row {
+    display: grid;
+    grid-template-areas: "rank photo" "name name" "votes votes";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px;
+    height: auto;
+    min-height: 0;
+    padding: 2px;
+  }
+  .rank { grid-area: rank; width: auto; font-size: clamp(9px, 9cqw, 15px); }
+  .photo, .finalList .photo { grid-area: photo; width: min(100%, 30px); height: auto; justify-self: end; font-size: clamp(8px, 8cqw, 12px); }
+  .logo, .finalList .logo { grid-area: photo; width: min(55%, 18px); height: auto; margin: 0; justify-self: end; }
+  .name, .finalList .name { grid-area: name; display: block; overflow: visible; font-size: clamp(9px, 9cqw, 14px); }
+  .votes { grid-area: votes; font-size: clamp(9px, 9cqw, 16px); overflow-wrap: anywhere; }
+  .crown { width: 10px; height: 10px; }
+}
 
 .statsBar {
   display: flex;
@@ -110,7 +127,9 @@
 .stat + .stat, .election { border-left: 2px solid #dbab3580; }
 .stat svg, .election svg { width: clamp(30px, 2.8vw, 52px); height: clamp(30px, 2.8vw, 52px); flex: none; color: #ffd344; }
 .statLabel { color: #ffd85c; font-size: clamp(11px, .85vw, 17px); font-weight: 800; text-transform: uppercase; }
+.statDetail { color: #bcd9ff; font-size: clamp(10px, .7vw, 13px); white-space: normal; }
 .statValue { font-size: clamp(22px, 2.1vw, 40px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.finalStatus { max-width: 13em; color: #ffd344; font-size: clamp(15px, 1.2vw, 24px); white-space: normal; }
 .time { color: #ffd344; }
 .units { display: flex; justify-content: space-around; color: #bcd9ff; font-size: clamp(9px, .65vw, 12px); font-weight: 800; }
 .election { flex: 1.6 1 0; justify-content: flex-start; min-width: 260px; }

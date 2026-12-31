@@ -87,6 +87,42 @@ it('marks manually closed and scheduled-ended results as final, but not a stoppe
   assert.equal(buildLiveDisplay({ ...election, electionEndAt: '2020-01-01T00:00:00Z' }, [], null).finalResultsAvailable, true);
 });
 
+it('preserves actual multi-position counts and submitted-ballot turnout for final displays', () => {
+  const display = buildLiveDisplay({
+    electionName: 'Election',
+    cooperativeName: 'Institution',
+    lifecycleStatus: 'completed',
+    votingStatus: 'closed',
+    voters: [
+      { branch: 'North', votedPosts: ['p1', 'p2'] },
+      { branch: 'North', abstainedPosts: ['p1'] },
+      { branch: 'North', votedPosts: [] },
+    ],
+    posts: [
+      { _id: 'p1', name: 'Position one', candidates: [
+        { _id: 'a', name: 'A', logoUrl: 'https://example.test/a.png' },
+        { _id: 'b', name: 'B' },
+      ] },
+      { _id: 'p2', name: 'Position two', candidates: [
+        { _id: 'c', name: 'C' },
+      ] },
+    ],
+  }, [
+    { _id: { postId: 'p1', candidateId: 'a' }, votes: 1 },
+    { _id: { postId: 'p1', candidateId: 'b' }, votes: 1 },
+    { _id: { postId: 'p2', candidateId: 'c' }, votes: 1 },
+  ], 'North');
+
+  assert.equal(display.finalResultsAvailable, true);
+  assert.equal(display.status, 'ended');
+  assert.equal(display.registered, 3);
+  assert.equal(display.votesCast, 3);
+  assert.equal(display.turnout, 66.7);
+  assert.equal(display.posts[0].candidates[0].logoUrl, 'https://example.test/a.png');
+  assert.deepEqual(liveDisplayRanks(display.posts[0].candidates), [1, 1]);
+  assert.equal(display.posts[1].candidates[0].votes, 1);
+});
+
 it('uses each saved election name exactly and rejects a missing name', () => {
   const election = { voters: [], posts: [], votingStatus: 'closed' };
   for (const electionName of ['Kisumu Polytechnic Elections', 'Branch Officers 2027']) {
