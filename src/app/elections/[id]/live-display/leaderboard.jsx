@@ -32,7 +32,7 @@ function PositionColumn({ post, Icon, final }) {
 
   useEffect(() => {
     const list = listRef.current;
-    if (!final || !list) return undefined;
+    if (!list) return undefined;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame;
     let last = 0;
@@ -61,7 +61,7 @@ function PositionColumn({ post, Icon, final }) {
     };
     frame = requestAnimationFrame(scroll);
     return () => cancelAnimationFrame(frame);
-  }, [final]);
+  }, []);
 
   return (
     <section className={styles.column} aria-label={post.name}>

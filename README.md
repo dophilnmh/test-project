@@ -36,7 +36,7 @@ position, including tied leaders. The final statistics count candidate votes
 across positions; turnout is the percentage of registered voters who submitted
 a vote or abstention, so it is not calculated from the candidate-vote total.
 All configured positions fit across the live and final leaderboards without
-horizontal paging. Long final candidate lists scroll automatically; hover or
+horizontal paging. Long candidate lists scroll automatically; hover or
 focus a list to pause. Candidate lists can also be scrolled vertically.
 Reduced-motion preferences disable automatic vertical scrolling. Branch links
 remain scoped to their branch.

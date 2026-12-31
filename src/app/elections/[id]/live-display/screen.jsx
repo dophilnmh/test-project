@@ -1,26 +1,11 @@
 'use client';
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Info, Maximize, Percent, Radio, Users, Vote } from 'lucide-react';
 import { SYSTEM_BRAND } from '@/lib/systemBrand';
-import { advanceLiveDisplayScroll, liveDisplayPercentage } from '@/lib/electionLiveDisplay';
 import { startLiveDisplaySound } from '@/lib/electionLiveDisplaySound';
 import { Leaderboard, StatisticsBar } from './leaderboard';
 import styles from './screen.module.css';
-
-function CandidatePhoto({ candidate, large = false }) {
-  const [failedUrl, setFailedUrl] = useState('');
-  const showPhoto = candidate.photoUrl && candidate.photoUrl !== failedUrl;
-  return (
-    <div className={large ? styles.winnerPhoto : styles.candidatePhoto}>
-      {showPhoto ? (
-        <img src={candidate.photoUrl} alt="" onError={() => setFailedUrl(candidate.photoUrl)} />
-      ) : (
-        <span aria-hidden="true">{candidate.name.slice(0, 1).toUpperCase()}</span>
-      )}
-    </div>
-  );
-}
 
 function VotingScene() {
   const crowd = Array.from({ length: 27 }, (_, i) => ({
@@ -109,123 +94,6 @@ function AwaitingVote() {
         <p className={styles.awaitingText}>Awaiting the first vote…</p>
       </div>
     </section>
-  );
-}
-
-const CandidateList = memo(function CandidateList({ posts, awaiting = false }) {
-  return posts.map((post) => {
-    const total = post.candidates.reduce((sum, candidate) => sum + candidate.votes, 0);
-    return (
-      <section key={post.id} className={styles.resultGroup}>
-        <h3>{post.name}</h3>
-        <div className={styles.candidateGroup}>
-          {post.candidates.map((candidate) => {
-            const percentage = liveDisplayPercentage(candidate.votes, total);
-            if (awaiting) {
-              return (
-                <div key={candidate.id} className={styles.candidateRow}>
-                  <CandidatePhoto candidate={candidate} />
-                  <div className={styles.candidateDetails}>
-                    <span className={styles.candidateName}>{candidate.name}</span>
-                    {candidate.branch ? <p className={styles.candidateBranch}>{candidate.branch}</p> : null}
-                  </div>
-                  <span className={styles.zeroVotes}>0 votes <strong>0.00%</strong></span>
-                </div>
-              );
-            }
-            return (
-              <div key={candidate.id} className={styles.candidateRow}>
-                <CandidatePhoto candidate={candidate} />
-                <div className={styles.candidateDetails}>
-                  <div className={styles.candidateLine}>
-                    <span className={styles.candidateName}>{candidate.name}</span>
-                    <span className={styles.candidateCount}>{candidate.votes.toLocaleString()} <span>{percentage}%</span></span>
-                  </div>
-                  {candidate.branch ? <p className={styles.candidateBranch}>{candidate.branch}</p> : null}
-                  <div className={styles.progressTrack} role="progressbar" aria-label={`${candidate.name} vote share`} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
-                    <div className={styles.progressFill} style={{ width: `${percentage}%` }} />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-          {!post.candidates.length ? <p className={styles.emptyCandidates}>No candidates.</p> : null}
-        </div>
-      </section>
-    );
-  });
-});
-
-function AllCandidateResults({ posts, awaiting }) {
-  const viewportRef = useRef(null);
-  const contentRef = useRef(null);
-  const pauseRef = useRef({ hover: false, focus: false });
-  const [loop, setLoop] = useState(false);
-
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    const content = contentRef.current;
-    if (!viewport || !content) return undefined;
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let height = 0;
-    let looping = false;
-    let frame;
-    let last = 0;
-    let position = viewport.scrollTop;
-    const measure = () => {
-      height = content.getBoundingClientRect().height;
-      looping = height > viewport.clientHeight + 1 && !motion.matches;
-      setLoop(looping);
-      if (!looping && viewport.scrollTop > 0 && height <= viewport.clientHeight + 1) {
-        viewport.scrollTop = 0;
-      }
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(content);
-    motion.addEventListener('change', measure);
-    measure();
-    const scroll = (time) => {
-      if (!looping || pauseRef.current.hover || pauseRef.current.focus) {
-        position = viewport.scrollTop;
-        last = 0;
-      } else {
-        if (last) position = advanceLiveDisplayScroll(position, height, time - last);
-        last = time;
-        viewport.scrollTop = position;
-      }
-      frame = requestAnimationFrame(scroll);
-    };
-    frame = requestAnimationFrame(scroll);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      motion.removeEventListener('change', measure);
-    };
-  }, []);
-
-  return (
-    <aside
-      className={styles.resultsPanel}
-      aria-label="All candidate results"
-      onMouseEnter={() => { pauseRef.current.hover = true; }}
-      onMouseLeave={() => { pauseRef.current.hover = false; }}
-    >
-      <h2 className={styles.panelTitle}><Users aria-hidden="true" /> All Candidate Results</h2>
-      <div
-        ref={viewportRef}
-        className={styles.resultsViewport}
-        tabIndex={0}
-        aria-label="Candidate results, scroll for more"
-        onFocusCapture={() => { pauseRef.current.focus = true; }}
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) pauseRef.current.focus = false;
-        }}
-      >
-        <div ref={contentRef} className={styles.resultList}>        <CandidateList posts={posts} awaiting={awaiting} /></div>
-                {loop ? <div className={styles.resultList} aria-hidden="true"><CandidateList posts={posts} awaiting={awaiting} /></div> : null}
-      </div>
-    </aside>
   );
 }
 
@@ -381,7 +249,6 @@ export default function LiveDisplay({ electionId }) {
       ) : isLive ? (
         <div className={styles.resultsLayout}>
           {awaitingFirstVote ? <AwaitingVote /> : <Leaderboard posts={display.posts} />}
-          <AllCandidateResults posts={display.posts} awaiting={awaitingFirstVote} />
         </div>
       ) : display ? (
         <div className={styles.stateMessage}>

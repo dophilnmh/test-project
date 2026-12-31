@@ -12,7 +12,6 @@
     radial-gradient(ellipse at 88% 100%, #064891 0, transparent 34%),
     linear-gradient(135deg, #041230 0%, #061f50 52%, #03102c 100%);
 }
-
 .display h1, .display h2, .display h3 { font-family: var(--font-sans); }
 
 .header {
@@ -92,7 +91,7 @@
   cursor: pointer;
 }
 .buttons button:hover { background: #0876d5; }
-.buttons button:focus-visible, .resultsViewport:focus-visible { outline: 3px solid #ffe182; outline-offset: 2px; }
+.buttons button:focus-visible { outline: 3px solid #ffe182; outline-offset: 2px; }
 .buttons svg { width: 1em; height: 1em; }
 .notice {
   flex: none;
@@ -107,14 +106,13 @@
 .resultsLayout {
   min-height: 0;
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 2.12fr) minmax(0, 1fr);
-  gap: clamp(10px, 1vw, 20px);
+  display: flex;
 }
+.resultsLayout > * { width: 100%; }
 .finalLayout { display: flex; min-height: 0; flex: 1; }
 .finalLayout > * { width: 100%; }
 .winnersSection { display: flex; min-width: 0; min-height: 0; flex-direction: column; gap: 8px; }
-.winnersTitle, .panelTitle {
+.winnersTitle {
   display: flex;
   flex: none;
   align-items: center;
@@ -129,7 +127,7 @@
   text-transform: uppercase;
 }
 .winnersTitle { border-left: 4px solid #43caff; }
-.winnersTitle svg, .panelTitle svg { width: 1.1em; height: 1.1em; flex: none; }
+.winnersTitle svg { width: 1.1em; height: 1.1em; flex: none; }
 .winnersTitle span {
   align-self: stretch;
   width: 22px;
@@ -216,62 +214,6 @@
 .tiedPeople .winnerName { font-size: clamp(11px, 1vw, 19px); }
 .noWinner, .emptyWinners { display: grid; flex: 1; place-items: center; padding: 12px; color: #c4dcf8; text-align: center; font-size: clamp(16px, 1.3vw, 24px); }
 
-.resultsPanel {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border: 2px solid #158ce8;
-  border-radius: 15px;
-  background: linear-gradient(180deg, #0751aa, #062d70);
-  box-shadow: 0 0 25px #067ce945, inset 0 0 25px #001c52;
-}
-.panelTitle { border-bottom: 1px solid #4da8ed; background: linear-gradient(100deg, #0867d7, #063d91); }
-.resultsViewport { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #3a97df #082653; }
-.resultsViewport::-webkit-scrollbar { width: 8px; }
-.resultsViewport::-webkit-scrollbar-track { background: #082653; border-radius: 8px; }
-.resultsViewport::-webkit-scrollbar-thumb { background: #3a97df; border-radius: 8px; }
-.resultList { padding: 8px 8px 12px; }
-.resultGroup + .resultGroup { margin-top: 10px; }
-.resultGroup h3 {
-  margin: 0 0 4px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: linear-gradient(90deg, #1478f0, #0a4cb4);
-  color: #fff;
-  font-size: clamp(16px, 1.2vw, 22px);
-  font-weight: 900;
-  line-height: 1.15;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-.candidateGroup { padding: 2px 4px; border-radius: 8px; background: #052a68; }
-.candidateRow { display: flex; align-items: center; gap: clamp(8px, .8vw, 14px); padding: 9px 6px; }
-.candidateRow + .candidateRow { border-top: 1px solid #2a5fb5; }
-.candidatePhoto {
-  display: grid;
-  width: clamp(48px, 3.6vw, 68px);
-  flex: none;
-  aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
-  border: 2px solid #8adfff;
-  border-radius: 50%;
-  color: #0c4078;
-  background: #dceeff;
-  font-size: clamp(20px, 1.5vw, 28px);
-  font-weight: 900;
-}
-.candidatePhoto img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
-.candidateDetails { min-width: 0; flex: 1; }
-.candidateLine { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.candidateName { min-width: 0; font-size: clamp(16px, 1.1vw, 21px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
-.candidateCount { flex: none; white-space: nowrap; font-size: clamp(15px, 1vw, 19px); font-weight: 800; font-variant-numeric: tabular-nums; }
-.candidateCount span { margin-left: 4px; color: #77f4fb; }
-.candidateBranch { color: #d4e5ff; font-size: clamp(14px, .9vw, 17px); line-height: 1.2; overflow-wrap: anywhere; }
-.progressTrack { height: clamp(8px, .65vw, 12px); margin-top: 5px; overflow: hidden; border-radius: 20px; background: #203d72; }
-.progressFill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #009fea, #19d2f3); transition: width .4s ease; }
 .awaiting {
   position: relative;
   display: flex;
@@ -333,15 +275,11 @@
   font-weight: 800;
 }
 .awaitingHint { color: #ffdb64; font-size: clamp(14px, 1.5vw, 28px); font-weight: 700; }
-.zeroVotes { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-size: clamp(15px, 1.05vw, 20px); font-weight: 800; }
-.zeroVotes strong { color: #ffd344; font-size: 1.05em; }
 @keyframes stateIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
 .winnersSection { animation: stateIn .6s ease both; }
 @keyframes awaitGlow { 0%, 100% { box-shadow: 0 0 18px #4db6ff80; } 50% { box-shadow: 0 0 52px #8fd4ffd0; } }
 @keyframes awaitPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
 @media (prefers-reduced-motion: reduce) { .awaitingBox, .awaitingLive { animation: none; } }
-
-.emptyCandidates { padding: 8px; color: #d4e5ff; }
 
 .stateMessage { display: grid; flex: 1; place-items: center; color: #d7edff; font-size: clamp(24px, 4vw, 72px); font-weight: 900; text-align: center; }
 .footer {
@@ -373,10 +311,5 @@
   .headerControls { grid-column: 1 / -1; flex-direction: row; justify-content: center; align-items: center; }
   .resultsLayout { display: flex; flex-direction: column; }
   .winnerGrid { min-height: 400px; grid-template-columns: repeat(min(var(--columns), 2), minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(280px, 1fr); }
-  .resultsPanel { height: min(70vh, 650px); }
   .stateMessage { min-height: 45vh; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .progressFill { transition: none; }
 }
